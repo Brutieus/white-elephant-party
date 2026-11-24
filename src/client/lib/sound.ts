@@ -1,0 +1,115 @@
+class FestiveSoundEngine {
+  private ctx: AudioContext | null = null;
+  public muted = false;
+
+  private ensureCtx(): AudioContext | null {
+    if (this.muted || typeof window === 'undefined') return null;
+    if (!this.ctx) {
+      const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (Ctx) this.ctx = new Ctx();
+    }
+    if (this.ctx && this.ctx.state === 'suspended') {
+      this.ctx.resume().catch(() => {});
+    }
+    return this.ctx;
+  }
+
+  private playTone(
+    freq: number,
+    duration: number,
+    type: OscillatorType = 'triangle',
+    volume = 0.16,
+    delay = 0
+  ) {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime + delay;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, now);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(volume, now + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + duration + 0.02);
+  }
+
+  jingleChime() {
+    // Festive major triad arpeggio (C5 - E5 - G5 - C6)
+    const notes = [523.25, 659.25, 783.99, 1046.5];
+    notes.forEach((n, i) => this.playTone(n, 0.28, 'triangle', 0.14, i * 0.075));
+  }
+
+  countdownTick(urgent = false) {
+    this.playTone(urgent ? 880 : 620, 0.09, 'sine', urgent ? 0.18 : 0.12);
+  }
+
+  bombTick() {
+    this.playTone(980, 0.05, 'square', 0.11);
+    this.playTone(440, 0.06, 'sawtooth', 0.08, 0.05);
+  }
+
+  bombExplode() {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    // White-noise blast + low sub drop
+    const bufferSize = ctx.sampleRate * 0.65;
+    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ctx.sampleRate * 0.18));
+    }
+    const noise = ctx.createBufferSource();
+    noise.buffer = buffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(900, ctx.currentTime);
+    filter.frequency.exponentialRampToValueAtTime(90, ctx.currentTime + 0.6);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.35, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.62);
+    noise.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    noise.start();
+    this.playTone(110, 0.5, 'sawtooth', 0.22);
+  }
+
+  fanfare() {
+    // Celebratory victory fanfare
+    const seq: [number, number, number][] = [
+      [523.25, 0.14, 0],
+      [659.25, 0.14, 0.11],
+      [783.99, 0.14, 0.22],
+      [1046.5, 0.45, 0.34],
+      [783.99, 0.15, 0.55],
+      [1046.5, 0.55, 0.7],
+    ];
+    seq.forEach(([f, d, delay]) => this.playTone(f, d, 'triangle', 0.17, delay));
+  }
+
+  buzzer() {
+    this.playTone(155, 0.38, 'sawtooth', 0.2);
+    this.playTone(135, 0.4, 'square', 0.12, 0.04);
+  }
+
+  pop() {
+    this.playTone(720, 0.07, 'sine', 0.12);
+  }
+
+  diceRoll() {
+    for (let i = 0; i < 6; i++) {
+      this.playTone(300 + Math.random() * 550, 0.05, 'triangle', 0.12, i * 0.065);
+    }
+  }
+
+  padlockClang() {
+    this.playTone(220, 0.25, 'square', 0.14);
+    this.playTone(540, 0.2, 'triangle', 0.13, 0.04);
+  }
+}
+
+export const sfx = new FestiveSoundEngine();

@@ -1,0 +1,602 @@
+import { useEffect, useRef, useState } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import {
+  Eye,
+  Gift,
+  Lock,
+  Shield,
+  Sparkles,
+  Sun,
+  Swords,
+  AlertTriangle,
+  Check,
+  X,
+  ArrowLeft,
+} from 'lucide-react';
+import type { ClientMessage, PeekReveal, RoomState, ServerMessage } from '../../shared/types';
+import { AVATARS, BONUS_CARDS } from '../../shared/catalog';
+import { getNeighbors, isPlayerLocked } from '../../shared/logic';
+import { RoomSocket } from '../lib/socket';
+import { useWakeLock } from '../lib/wakeLock';
+import { sfx } from '../lib/sound';
+import { ChaosOverlay } from '../components/ChaosOverlay';
+import { GameAnnouncementOverlay } from '../components/BonusCardModal';
+import { PeekModal } from '../components/PeekModal';
+import { WinnerRewardModal } from '../components/WinnerRewardModal';
+import { MiniGameController } from '../minigames/MiniGameController';
+
+interface PlayerControllerProps {
+  initialRoomCode: string;
+  onExit: () => void;
+}
+
+export function PlayerController({ initialRoomCode, onExit }: PlayerControllerProps) {
+  const [roomCode, setRoomCode] = useState(initialRoomCode);
+  const [joinedRoom, setJoinedRoom] = useState(initialRoomCode.length >= 4 ? initialRoomCode : '');
+  const [state, setState] = useState<RoomState | null>(null);
+  const [myPlayerId, setMyPlayerId] = useState<string | null>(null);
+  const [connected, setConnected] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  // Join form
+  const [name, setName] = useState('');
+  const [avatar, setAvatar] = useState(AVATARS[0]);
+  const [clue, setClue] = useState('');
+  const [secretContents, setSecretContents] = useState('');
+
+  // Private peek modal
+  const [peekMode, setPeekMode] = useState<'wave' | 'peeker-card' | null>(null);
+  const [peekReveal, setPeekReveal] = useState<PeekReveal | null>(null);
+
+  // Outside-game bonus card confirmation
+  const [confirmOutsideCard, setConfirmOutsideCard] = useState(false);
+
+  const socketRef = useRef<RoomSocket | null>(null);
+  const wakeLocked = useWakeLock(Boolean(myPlayerId));
+
+  useEffect(() => {
+    if (!joinedRoom) return;
+    const savedId = sessionStorage.getItem(`wep_pid_${joinedRoom}`);
+
+    const sock = new RoomSocket(
+      joinedRoom,
+      (msg: ServerMessage) => {
+        if (msg.type === 'joined') {
+          setMyPlayerId(msg.playerId);
+          setState(msg.state);
+          sessionStorage.setItem(`wep_pid_${joinedRoom}`, msg.playerId);
+        } else if (msg.type === 'state') {
+          setState(msg.state);
+          if (msg.yourPlayerId) setMyPlayerId(msg.yourPlayerId);
+        } else if (msg.type === 'peek-result') {
+          sfx.jingleChime();
+          setPeekMode(null);
+          setPeekReveal(msg.reveal);
+        } else if (msg.type === 'error') {
+          setErrorMsg(msg.message);
+          setTimeout(() => setErrorMsg(null), 4000);
+        }
+      },
+      setConnected,
+      () => {
+        if (savedId) {
+          sock.send({ type: 'player-join', playerId: savedId, name: '', avatar: AVATARS[0], clue: '' });
+        }
+      }
+    );
+    socketRef.current = sock;
+    return () => sock.close();
+  }, [joinedRoom]);
+
+  const send = (msg: ClientMessage) => socketRef.current?.send(msg);
+
+  const handleJoinRoomSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = roomCode.trim().toUpperCase();
+    if (cleaned.length < 4 || !name.trim()) return;
+    sfx.pop();
+    if (!joinedRoom || joinedRoom !== cleaned) {
+      setJoinedRoom(cleaned);
+      setTimeout(() => {
+        socketRef.current?.send({
+          type: 'player-join',
+          name: name.trim(),
+          avatar,
+          clue: clue.trim() || 'Mystery Box',
+          secretContents: secretContents.trim() || undefined,
+        });
+      }, 350);
+    } else {
+      send({
+        type: 'player-join',
+        name: name.trim(),
+        avatar,
+        clue: clue.trim() || 'Mystery Box',
+        secretContents: secretContents.trim() || undefined,
+      });
+    }
+  };
+
+  // NOT YET JOINED FORM
+  if (!myPlayerId || !state || !state.players[myPlayerId]) {
+    return (
+      <div className="min-h-[100dvh] flex flex-col justify-center px-4 py-6 max-w-md mx-auto">
+        <button
+          onClick={onExit}
+          className="mb-4 inline-flex items-center gap-1.5 text-xs font-bold text-amber-200/80 hover:text-white"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" /> Back
+        </button>
+
+        <div className="glass-card rounded-3xl p-6">
+          <div className="text-center mb-5">
+            <div className="text-4xl mb-1">🎁</div>
+            <h1 className="font-display text-3xl font-extrabold text-amber-100">Join Party</h1>
+            <p className="text-xs text-amber-100/70 mt-1">Your phone is your private White Elephant controller</p>
+          </div>
+
+          {errorMsg && (
+            <div className="mb-4 rounded-xl bg-rose-500/25 border border-rose-400 px-3 py-2 text-xs font-bold text-rose-100">
+              {errorMsg}
+            </div>
+          )}
+
+          <form onSubmit={handleJoinRoomSubmit} className="space-y-4">
+            <div>
+              <label className="block text-[11px] font-extrabold uppercase tracking-wider text-amber-200 mb-1">
+                4-Digit Room Code
+              </label>
+              <input
+                type="text"
+                inputMode="numeric"
+                maxLength={6}
+                required
+                value={roomCode}
+                onChange={(e) => setRoomCode(e.target.value.toUpperCase())}
+                placeholder="4829"
+                className="w-full rounded-xl border border-amber-300/35 bg-[#071512] px-4 py-3 text-center text-xl font-extrabold tracking-[0.3em] text-amber-200 focus:border-amber-400 focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-extrabold uppercase tracking-wider text-amber-200 mb-1">
+                Your Name
+              </label>
+              <input
+                type="text"
+                maxLength={18}
+                required
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="e.g. Buddy"
+                className="w-full rounded-xl border border-white/15 bg-[#071512] px-4 py-3 text-sm font-bold text-white focus:border-amber-400 focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-extrabold uppercase tracking-wider text-amber-200 mb-1.5">
+                Choose Your Avatar
+              </label>
+              <div className="grid grid-cols-8 gap-1.5">
+                {AVATARS.map((av) => (
+                  <button
+                    type="button"
+                    key={av}
+                    onClick={() => setAvatar(av)}
+                    className={`rounded-xl py-1.5 text-xl transition ${
+                      avatar === av
+                        ? 'bg-amber-400/30 ring-2 ring-amber-300 scale-110'
+                        : 'bg-white/5 hover:bg-white/10'
+                    }`}
+                  >
+                    {av}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-extrabold uppercase tracking-wider text-amber-200 mb-1">
+                2-Word Mystery Gift Clue (Optional)
+              </label>
+              <input
+                type="text"
+                maxLength={28}
+                value={clue}
+                onChange={(e) => setClue(e.target.value)}
+                placeholder='e.g. "Heavy & Rattles"'
+                className="w-full rounded-xl border border-white/15 bg-[#071512] px-4 py-2.5 text-sm text-white focus:border-amber-400 focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-extrabold uppercase tracking-wider text-amber-200/80 mb-1">
+                Secret Gift Contents (Optional — only shown on Secret Peeks &amp; Big Reveal)
+              </label>
+              <input
+                type="text"
+                maxLength={60}
+                value={secretContents}
+                onChange={(e) => setSecretContents(e.target.value)}
+                placeholder="e.g. Heated Blanket or Lego Set"
+                className="w-full rounded-xl border border-white/15 bg-[#071512] px-4 py-2.5 text-sm text-white focus:border-amber-400 focus:outline-none"
+              />
+            </div>
+
+            <button
+              type="submit"
+              className="w-full rounded-2xl bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-500 py-4 text-base font-extrabold text-amber-950 shadow-xl active:scale-95 transition"
+            >
+              🎄 Enter Circle
+            </button>
+          </form>
+        </div>
+      </div>
+    );
+  }
+
+  // JOINED PLAYER CONTROLLER
+  const me = state.players[myPlayerId];
+  const myGift = state.gifts[me.giftId];
+  const { leftId, rightId } = getNeighbors(state.seatOrder, myPlayerId);
+  const myCard = me.bonusCard ? BONUS_CARDS[me.bonusCard] : null;
+  const canUseOutsideCard =
+    Boolean(myCard && !me.bonusCardUsed && myCard.timing === 'outside') &&
+    ['turn-idle', 'round-intro', 'bonus-deal', 'challenge-select'].includes(state.phase);
+
+  return (
+    <div className="min-h-[100dvh] flex flex-col max-w-md mx-auto px-3.5 py-3 pb-28">
+      {/* Persistent Player Status Header */}
+      <header className="glass-card rounded-2xl px-3.5 py-2.5 mb-3 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="text-3xl">{me.avatar}</div>
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5">
+              <span className="font-extrabold text-sm text-white truncate">{me.name}</span>
+              <span className={`h-2 w-2 rounded-full ${connected ? 'bg-emerald-400' : 'bg-rose-500'}`} />
+            </div>
+            {myGift && (
+              <div className="text-[11px] font-semibold text-amber-200 truncate flex items-center gap-1">
+                <Gift className="h-3 w-3 shrink-0" />
+                Holding #{myGift.labelNumber} "{myGift.clue}"
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          {wakeLocked && (
+            <span title="Screen Wake Lock Active" className="rounded-lg bg-amber-400/15 p-1.5 text-amber-300">
+              <Sun className="h-3.5 w-3.5" />
+            </span>
+          )}
+          {me.padlockRoundsLeft > 0 && (
+            <span className="rounded-lg bg-amber-500/25 border border-amber-400 px-2 py-1 text-[10px] font-extrabold text-amber-200 flex items-center gap-1">
+              <Lock className="h-3 w-3" /> {me.padlockRoundsLeft}r
+            </span>
+          )}
+          {me.groupAvoidPingsLeft > 0 && (
+            <span className="rounded-lg bg-sky-500/25 border border-sky-400 px-2 py-1 text-[10px] font-extrabold text-sky-200 flex items-center gap-1">
+              <Shield className="h-3 w-3" /> {me.groupAvoidPingsLeft}
+            </span>
+          )}
+        </div>
+      </header>
+
+      {/* PRIVATE SECRET GIFT PEEK PING BANNER (Only visible on THIS player's phone!) */}
+      {me.hasPendingPeek && state.phase !== 'lobby' && state.phase !== 'big-reveal' && (
+        <motion.button
+          initial={{ scale: 0.94, opacity: 0 }}
+          animate={{ scale: 1, opacity: 1 }}
+          onClick={() => {
+            sfx.jingleChime();
+            setPeekMode('wave');
+          }}
+          className="mb-3 w-full rounded-2xl bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-500 px-4 py-3.5 text-left text-amber-950 shadow-[0_0_25px_rgba(251,191,36,0.5)] flex items-center justify-between"
+        >
+          <div>
+            <div className="text-[10px] font-extrabold uppercase tracking-widest">🤫 Private Ping — Don’t Tell Anyone!</div>
+            <div className="text-sm font-extrabold">Tap to Secretly Peek at a Gift!</div>
+          </div>
+          <Eye className="h-6 w-6 shrink-0" />
+        </motion.button>
+      )}
+
+      {/* MAIN CONTEXTUAL CONTROLLER AREA */}
+      <main className="flex-1 space-y-4">
+        {/* LOBBY: TAP WHO IS SITTING TO YOUR LEFT */}
+        {state.phase === 'lobby' && (
+          <div className="glass-card rounded-3xl p-5 space-y-4">
+            <div className="text-center">
+              <div className="text-3xl mb-1">🪑</div>
+              <h2 className="font-display text-2xl font-extrabold text-white">You’re in Room {state.roomCode}!</h2>
+              <p className="text-xs text-amber-100/75 mt-1">
+                {state.seatingLocked
+                  ? 'Seating is locked! Watch the TV for Santa to kick off the party.'
+                  : 'Help lock in the real-world seating circle: tap the person sitting immediately to your LEFT!'}
+              </p>
+            </div>
+
+            {!state.seatingLocked && state.seatOrder.length > 1 && (
+              <div className="grid grid-cols-2 gap-2">
+                {state.seatOrder
+                  .filter((id) => id !== myPlayerId)
+                  .map((pid) => {
+                    const p = state.players[pid];
+                    const isLeft = leftId === pid;
+                    return (
+                      <button
+                        key={pid}
+                        onClick={() => {
+                          sfx.pop();
+                          send({ type: 'set-left-neighbor', leftPlayerId: pid });
+                        }}
+                        className={`flex items-center gap-2 rounded-xl border px-3 py-2.5 text-sm font-bold transition ${
+                          isLeft
+                            ? 'border-emerald-400 bg-emerald-500/25 text-white'
+                            : 'border-white/15 bg-white/5 text-amber-100'
+                        }`}
+                      >
+                        <span>{p.avatar}</span>
+                        <span className="truncate">{p.name}</span>
+                        {isLeft && <span className="ml-auto text-[10px] text-emerald-300">LEFT</span>}
+                      </button>
+                    );
+                  })}
+              </div>
+            )}
+
+            <div className="rounded-xl bg-white/5 border border-white/10 p-3 text-xs text-amber-100/80 flex justify-between">
+              <span>⬅️ Left: <strong>{leftId ? state.players[leftId]?.name : '—'}</strong></span>
+              <span>Right: <strong>{rightId ? state.players[rightId]?.name : '—'}</strong> ➡️</span>
+            </div>
+          </div>
+        )}
+
+        {/* ROUND INTRO / BONUS DEAL / IDLE */}
+        {(state.phase === 'round-intro' || state.phase === 'bonus-deal' || state.phase === 'turn-idle') && (
+          <div className="glass-card rounded-3xl p-6 text-center space-y-3">
+            <div className="text-5xl">
+              {state.phase === 'bonus-deal' ? '🃏' : '🎄'}
+            </div>
+            <h2 className="font-display text-2xl font-extrabold text-amber-100">
+              {state.phase === 'bonus-deal'
+                ? 'You Got a Bonus Card!'
+                : `Round ${state.currentRound} of ${state.totalRounds}`}
+            </h2>
+            <p className="text-xs text-amber-100/80">
+              {state.phase === 'bonus-deal' && myCard
+                ? `Secretly dealt: ${myCard.emoji} ${myCard.name} — ${myCard.shortDesc}`
+                : 'Watch the Host TV! Your phone will ping when it’s your turn, a chaos event hits, or a duel begins.'}
+            </p>
+            <div className="pt-2 grid grid-cols-2 gap-2 text-xs">
+              <div className="rounded-xl bg-white/5 border border-white/10 p-2.5">
+                <div className="text-amber-200/60">Left Neighbor</div>
+                <div className="font-bold text-white mt-0.5">
+                  {leftId ? `${state.players[leftId]?.avatar} ${state.players[leftId]?.name}` : '—'}
+                </div>
+              </div>
+              <div className="rounded-xl bg-white/5 border border-white/10 p-2.5">
+                <div className="text-amber-200/60">Right Neighbor</div>
+                <div className="font-bold text-white mt-0.5">
+                  {rightId ? `${state.players[rightId]?.avatar} ${state.players[rightId]?.name}` : '—'}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* CHAOS CONTROLLER */}
+        {state.phase === 'chaos' && (
+          <ChaosOverlay
+            state={state}
+            role="player"
+            myPlayerId={myPlayerId}
+            onPivotSwap={(partnerId) => send({ type: 'chaos-pivot-swap', partnerId })}
+            onHotPotatoPass={(targetId) => send({ type: 'chaos-hot-potato-pass', targetId })}
+            onPadlockSelect={(targetId) => send({ type: 'chaos-padlock-select', targetId })}
+          />
+        )}
+
+        {/* 1v1 CHALLENGE TARGET SELECT */}
+        {state.phase === 'challenge-select' && (
+          <div className="glass-card rounded-3xl p-5 text-center space-y-4">
+            {state.activePlayerId === myPlayerId ? (
+              <>
+                <div className="inline-flex items-center gap-1.5 rounded-full bg-amber-400/20 px-3 py-1 text-xs font-extrabold uppercase text-amber-300">
+                  <Swords className="h-3.5 w-3.5" /> Your 1v1 Steal Challenge!
+                </div>
+                <h2 className="font-display text-2xl font-extrabold text-white">
+                  Choose Your Opponent
+                </h2>
+                <p className="text-xs text-amber-100/75">
+                  Select any unlocked player in the circle to battle for their gift!
+                </p>
+                <div className="grid grid-cols-1 gap-2">
+                  {state.seatOrder
+                    .filter((id) => id !== myPlayerId)
+                    .map((pid) => {
+                      const p = state.players[pid];
+                      const locked = isPlayerLocked(p);
+                      const g = state.gifts[p.giftId];
+                      return (
+                        <button
+                          key={pid}
+                          disabled={locked}
+                          onClick={() => {
+                            sfx.pop();
+                            send({ type: 'select-challenge-target', targetId: pid });
+                          }}
+                          className={`flex items-center justify-between rounded-2xl border px-4 py-3 text-left font-bold transition ${
+                            locked
+                              ? 'border-white/10 bg-white/5 opacity-45 cursor-not-allowed'
+                              : 'border-amber-300/40 bg-amber-400/15 hover:bg-amber-400/30 text-white'
+                          }`}
+                        >
+                          <span>
+                            {p.avatar} {p.name}
+                          </span>
+                          <span className="text-xs text-amber-200">
+                            {locked ? '🔒 Locked' : g ? `#${g.labelNumber} "${g.clue}"` : 'Challenge'}
+                          </span>
+                        </button>
+                      );
+                    })}
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="text-4xl">⚔️</div>
+                <h2 className="font-display text-xl font-extrabold text-white">
+                  {state.players[state.activePlayerId || '']?.name} is choosing a rival...
+                </h2>
+                <p className="text-xs text-amber-100/70">Hold onto your gift — you might be next!</p>
+              </>
+            )}
+          </div>
+        )}
+
+        {/* 7-SECOND ANNOUNCEMENT + BONUS CARDS */}
+        {state.phase === 'game-announce' && (
+          <GameAnnouncementOverlay
+            state={state}
+            role="player"
+            myPlayerId={myPlayerId}
+            onPauseCard={(cardId) => send({ type: 'bonus-card-pause', cardId })}
+            onCancelCard={() => send({ type: 'bonus-card-cancel' })}
+            onConfirmCard={(cardId, targetPlayerId, chosenGameId) =>
+              send({ type: 'bonus-card-confirm', cardId, targetPlayerId, chosenGameId })
+            }
+          />
+        )}
+
+        {/* MINI-GAME CONTROLLER (OR CROWD VOTING!) */}
+        {state.phase === 'minigame' && (
+          <MiniGameController state={state} myPlayerId={myPlayerId} send={send} />
+        )}
+
+        {/* WINNER REWARD */}
+        {state.phase === 'reward' && (
+          <WinnerRewardModal
+            state={state}
+            role="player"
+            myPlayerId={myPlayerId}
+            on1v1Reward={(action, targetId) => send({ type: 'reward-1v1', action, targetId })}
+            onBrawlReward={(action, targetA, targetB) =>
+              send({ type: 'reward-brawl', action, targetA, targetB })
+            }
+          />
+        )}
+
+        {/* BIG REVEAL */}
+        {state.phase === 'big-reveal' && (
+          <div className="glass-card rounded-3xl p-6 text-center space-y-3 border-2 border-amber-400">
+            <div className="text-5xl">🎉🎁</div>
+            <h2 className="font-display text-3xl font-extrabold text-amber-200">Unwrap Your Gift!</h2>
+            {myGift && (
+              <div className="rounded-2xl bg-[#071512] border border-amber-300/40 p-4 space-y-1">
+                <div className="text-xs text-amber-200/70">Gift #{myGift.labelNumber} · Brought by {myGift.originalOwnerName}</div>
+                <div className="text-sm font-bold text-emerald-300">Clue: "{myGift.clue}"</div>
+                <div className="text-lg font-extrabold text-white pt-1">{myGift.secretContents}</div>
+              </div>
+            )}
+          </div>
+        )}
+      </main>
+
+      {/* PERSISTENT BOTTOM BONUS CARD DOCK */}
+      {myCard && (
+        <div className="fixed bottom-0 inset-x-0 z-30 p-3 bg-gradient-to-t from-[#071512] via-[#071512]/95 to-transparent">
+          <div className="max-w-md mx-auto">
+            <div
+              className={`rounded-2xl border p-3 flex items-center justify-between gap-3 ${
+                me.bonusCardUsed
+                  ? 'border-white/10 bg-white/5 opacity-50'
+                  : `border-amber-300/50 bg-gradient-to-r ${myCard.accent} shadow-lg`
+              }`}
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="text-2xl">{myCard.emoji}</span>
+                <div className="min-w-0">
+                  <div className="text-[10px] font-extrabold uppercase tracking-wider text-white/80">
+                    {me.bonusCardUsed
+                      ? 'Bonus Card Used'
+                      : myCard.timing === 'announcement'
+                        ? 'Play During 7s Game Countdown'
+                        : 'Play Anytime Outside a Game'}
+                  </div>
+                  <div className="text-sm font-extrabold text-white truncate">{myCard.name}</div>
+                </div>
+              </div>
+
+              {canUseOutsideCard && (
+                <button
+                  onClick={() => setConfirmOutsideCard(true)}
+                  className="shrink-0 rounded-xl bg-white px-3.5 py-2 text-xs font-extrabold text-slate-950 shadow active:scale-95"
+                >
+                  Use Now
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Outside-Game Card Confirmation Modal */}
+      <AnimatePresence>
+        {confirmOutsideCard && myCard && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+          >
+            <div className="glass-card w-full max-w-sm rounded-3xl p-6 border-2 border-amber-400">
+              <div className="flex items-center gap-2 text-amber-300 font-extrabold text-lg">
+                <AlertTriangle className="h-5 w-5" /> Play {myCard.name}?
+              </div>
+              <p className="text-xs text-amber-100/80 mt-2">{myCard.shortDesc}</p>
+              <div className="mt-5 flex gap-2.5">
+                <button
+                  onClick={() => {
+                    setConfirmOutsideCard(false);
+                    if (myCard.id === 'the-peeker') {
+                      setPeekMode('peeker-card');
+                    } else {
+                      sfx.jingleChime();
+                      send({ type: 'bonus-card-confirm', cardId: myCard.id });
+                    }
+                  }}
+                  className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-500 py-3 font-extrabold text-emerald-950"
+                >
+                  <Check className="h-4 w-4" /> Yes, Use It!
+                </button>
+                <button
+                  onClick={() => setConfirmOutsideCard(false)}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/10 px-4 py-3 font-bold text-white"
+                >
+                  <X className="h-4 w-4" /> Cancel
+                </button>
+              </div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Private Secret Peek Modal */}
+      <PeekModal
+        state={state}
+        myPlayerId={myPlayerId}
+        mode={peekMode}
+        reveal={peekReveal}
+        onSelectPeek={(choice, targetPlayerId) =>
+          send({ type: 'request-peek', choice, targetPlayerId })
+        }
+        onClose={() => {
+          setPeekMode(null);
+          setPeekReveal(null);
+        }}
+      />
+    </div>
+  );
+}
