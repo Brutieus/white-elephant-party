@@ -8,12 +8,13 @@
 
   body {
     font-family: var(--font-sans);
-    background:
-      radial-gradient(ellipse at 50% -10%, rgba(45, 212, 191, 0.24), transparent 52%),
-      radial-gradient(circle at 18% 18%, rgba(185, 28, 28, 0.26), transparent 44%),
-      radial-gradient(circle at 85% 22%, rgba(245, 196, 81, 0.16), transparent 42%),
-      radial-gradient(circle at 50% 95%, rgba(16, 185, 129, 0.18), transparent 50%),
-      linear-gradient(180deg, #071926 0%, #071713 55%, #06120f 100%);
+    background-color: #071422;
+    background-image:
+      linear-gradient(180deg, rgba(6, 18, 34, 0.56) 0%, rgba(5, 19, 26, 0.72) 55%, rgba(4, 15, 19, 0.88) 100%),
+      url('/art/bg-northpole.jpg');
+    background-size: cover;
+    background-position: center top;
+    background-attachment: fixed;
     min-height: 100dvh;
     color: #fdf8ef;
     overflow-x: hidden;
@@ -24,19 +25,89 @@
   }
 }
 
+/* Tactile 3D Stylized Pixar/Nintendo Glass Panels */
 .glass-card {
-  background: linear-gradient(155deg, rgba(16, 40, 33, 0.86), rgba(8, 23, 19, 0.92));
-  border: 1px solid rgba(251, 191, 36, 0.24);
+  background: linear-gradient(160deg, rgba(14, 38, 42, 0.84) 0%, rgba(7, 21, 24, 0.92) 100%);
+  border: 2px solid rgba(254, 215, 130, 0.34);
   box-shadow:
-    0 20px 50px rgba(0, 0, 0, 0.45),
-    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    0 22px 48px rgba(0, 0, 0, 0.55),
+    0 6px 0 rgba(4, 14, 16, 0.75),
+    inset 0 2px 1px rgba(255, 255, 255, 0.2),
+    inset 0 -3px 8px rgba(0, 0, 0, 0.35);
   backdrop-filter: blur(14px);
 }
 
+/* Sculpted 3D Snow-Capped Crimson & Evergreen Cards */
+.card-3d-red {
+  background: linear-gradient(180deg, #ef4444 0%, #dc2626 42%, #991b1b 100%);
+  border: 3px solid rgba(254, 202, 202, 0.65);
+  box-shadow:
+    0 24px 50px rgba(0, 0, 0, 0.58),
+    0 9px 0 #7f1d1d,
+    inset 0 3px 6px rgba(255, 255, 255, 0.35),
+    inset 0 -6px 14px rgba(69, 10, 10, 0.5);
+}
+
+.card-3d-green {
+  background: linear-gradient(180deg, #22c55e 0%, #15803d 45%, #065f46 100%);
+  border: 3px solid rgba(167, 243, 208, 0.65);
+  box-shadow:
+    0 24px 50px rgba(0, 0, 0, 0.58),
+    0 9px 0 #064e3b,
+    inset 0 3px 6px rgba(255, 255, 255, 0.35),
+    inset 0 -6px 14px rgba(2, 44, 34, 0.55);
+}
+
+.snow-cap {
+  background: linear-gradient(180deg, #ffffff 0%, #eef7ff 65%, #cfe7ff 100%);
+  box-shadow:
+    0 6px 12px rgba(7, 25, 45, 0.25),
+    inset 0 -3px 6px rgba(147, 197, 253, 0.65);
+}
+
+/* Carved 3D Wooden North Pole Signpost */
 .wood-sign {
-  background: linear-gradient(180deg, #7c4a24 0%, #5b3316 100%);
-  border: 2px solid #9a6134;
-  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45), inset 0 2px 0 rgba(255, 232, 195, 0.22);
+  background: linear-gradient(180deg, #9a5d2e 0%, #74411b 55%, #542c10 100%);
+  border: 2px solid #c4844d;
+  box-shadow:
+    0 10px 24px rgba(0, 0, 0, 0.5),
+    0 4px 0 #3a1d0a,
+    inset 0 2px 2px rgba(255, 236, 204, 0.35);
+}
+
+/* Tactile 3D Arcade Buttons */
+.btn-3d-gold {
+  background: linear-gradient(180deg, #fde047 0%, #f59e0b 65%, #d97706 100%);
+  border: 2px solid #fef08a;
+  box-shadow:
+    0 7px 0 #92400e,
+    0 14px 28px rgba(0, 0, 0, 0.45),
+    inset 0 2px 4px rgba(255, 255, 255, 0.65);
+  transition: transform 0.1s ease, box-shadow 0.1s ease, filter 0.15s ease;
+}
+.btn-3d-gold:hover {
+  filter: brightness(1.06);
+}
+.btn-3d-gold:active {
+  transform: translateY(4px);
+  box-shadow:
+    0 3px 0 #92400e,
+    0 6px 14px rgba(0, 0, 0, 0.4),
+    inset 0 2px 4px rgba(255, 255, 255, 0.5);
+}
+
+.btn-3d-white {
+  background: linear-gradient(180deg, #ffffff 0%, #ecfdf5 65%, #d1fae5 100%);
+  border: 2px solid #ffffff;
+  box-shadow:
+    0 7px 0 #065f46,
+    0 14px 24px rgba(0, 0, 0, 0.4),
+    inset 0 2px 4px rgba(255, 255, 255, 0.9);
+  transition: transform 0.1s ease, box-shadow 0.1s ease;
+}
+.btn-3d-white:active {
+  transform: translateY(4px);
+  box-shadow: 0 3px 0 #065f46, 0 6px 12px rgba(0, 0, 0, 0.35);
 }
 
 .candy-cane-ring {
@@ -46,37 +117,62 @@
     #dc2626 12px,
     #ffffff 12px,
     #ffffff 24px,
-    #15803d 24px,
-    #15803d 36px,
+    #16a34a 24px,
+    #16a34a 36px,
     #ffffff 36px,
     #ffffff 48px
   );
+  box-shadow:
+    0 18px 40px rgba(0, 0, 0, 0.65),
+    0 7px 0 #450a0a,
+    inset 0 3px 6px rgba(255, 255, 255, 0.55);
 }
 
-.braided-rug {
-  background:
-    repeating-radial-gradient(
-      circle at center,
-      rgba(185, 28, 28, 0.52) 0px,
-      rgba(185, 28, 28, 0.52) 16px,
-      rgba(21, 128, 61, 0.45) 16px,
-      rgba(21, 128, 61, 0.45) 32px,
-      rgba(217, 119, 6, 0.34) 32px,
-      rgba(217, 119, 6, 0.34) 44px
-    );
+.dome-btn-3d {
+  background: radial-gradient(circle at 38% 25%, #ff8585 0%, #ef4444 35%, #b91c1c 80%, #7f1d1d 100%);
+  border: 4px solid rgba(254, 202, 202, 0.78);
+  box-shadow:
+    inset 0 8px 18px rgba(255, 255, 255, 0.48),
+    inset 0 -10px 18px rgba(69, 10, 10, 0.6),
+    0 9px 0 #7f1d1d,
+    0 14px 24px rgba(0, 0, 0, 0.5);
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+.dome-btn-3d:active {
+  transform: translateY(5px);
+  box-shadow:
+    inset 0 5px 12px rgba(255, 255, 255, 0.35),
+    0 4px 0 #7f1d1d,
+    0 8px 16px rgba(0, 0, 0, 0.45);
+}
+
+.title-3d-red {
+  color: #ffedea;
+  text-shadow:
+    0 3px 0 #b91c1c,
+    0 6px 0 #7f1d1d,
+    0 12px 24px rgba(0, 0, 0, 0.75);
+}
+
+.title-3d-gold {
+  color: #fef3c7;
+  text-shadow:
+    0 3px 0 #b45309,
+    0 6px 0 #78350f,
+    0 12px 24px rgba(0, 0, 0, 0.75);
 }
 
 .gold-glow {
-  box-shadow: 0 0 28px rgba(251, 191, 36, 0.35), 0 8px 20px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 0 32px rgba(251, 191, 36, 0.45), 0 12px 28px rgba(0, 0, 0, 0.5);
 }
 
 .crimson-glow {
-  box-shadow: 0 0 28px rgba(239, 68, 68, 0.42), 0 8px 20px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 0 32px rgba(239, 68, 68, 0.52), 0 12px 28px rgba(0, 0, 0, 0.5);
 }
 
 @keyframes bulbTwinkle {
-  0%, 100% { opacity: 0.7; transform: scale(0.95); }
-  50% { opacity: 1; transform: scale(1.12); }
+  0%, 100% { opacity: 0.72; transform: scale(0.94); }
+  50% { opacity: 1; transform: scale(1.16); }
 }
 
 .bulb-twinkle {

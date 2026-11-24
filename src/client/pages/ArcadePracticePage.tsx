@@ -26,6 +26,7 @@ import { RoomSocket } from '../lib/socket';
 import { sfx } from '../lib/sound';
 import { MiniGameController } from '../minigames/MiniGameController';
 import { MiniGameHostView } from '../minigames/MiniGameHostView';
+import { AVATAR_3D_LIST, PlayerAvatar } from '../components/PlayerAvatar';
 
 interface ArcadePracticePageProps {
   roomCode: string;
@@ -143,22 +144,29 @@ export function ArcadePracticePage({ roomCode, initialMode, onExit }: ArcadePrac
               </div>
 
               <div>
-                <label className="block text-[11px] font-extrabold uppercase tracking-wider text-amber-200 mb-1.5">
-                  Avatar
+                <label className="block text-[11px] font-extrabold uppercase tracking-wider text-amber-200 mb-2">
+                  Choose Your 3D Character
                 </label>
-                <div className="grid grid-cols-8 gap-1.5">
-                  {AVATARS.map((av) => (
+                <div className="grid grid-cols-5 gap-2">
+                  {AVATAR_3D_LIST.map((av) => (
                     <button
-                      key={av}
+                      key={av.id}
                       type="button"
-                      onClick={() => setPlayerAvatar(av)}
-                      className={`rounded-xl py-1.5 text-xl transition ${
-                        playerAvatar === av
-                          ? 'bg-amber-400/30 ring-2 ring-amber-300 scale-110'
+                      onClick={() => setPlayerAvatar(av.id)}
+                      className={`flex flex-col items-center gap-1 rounded-2xl p-1.5 transition ${
+                        playerAvatar === av.id
+                          ? 'bg-amber-400/30 ring-2 ring-amber-300 scale-105'
                           : 'bg-white/5 hover:bg-white/10'
                       }`}
                     >
-                      {av}
+                      <img
+                        src={av.src}
+                        alt={av.label}
+                        className="h-11 w-11 rounded-full object-cover border border-amber-200/60"
+                      />
+                      <span className="text-[9px] font-bold text-amber-100 truncate max-w-full">
+                        {av.label}
+                      </span>
                     </button>
                   ))}
                 </div>
@@ -286,7 +294,7 @@ export function ArcadePracticePage({ roomCode, initialMode, onExit }: ArcadePrac
                   key={pid}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-white/5 border border-white/15 px-3 py-1.5 text-xs font-bold"
                 >
-                  <span>{p.avatar}</span>
+                  <PlayerAvatar avatar={p.avatar} size="xs" />
                   <span>
                     {p.name}
                     {pid === myPlayerId ? ' (You)' : p.isBot ? ' 🤖' : ''}

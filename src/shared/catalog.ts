@@ -450,7 +450,7 @@ export const HOLIDAY_TRIVIA: Array<{
 ];
 
 export const AVATARS = [
-  '🎅', '🤶', '🧝', '🦌', '⛄', '🐧', '🐻‍❄️', '🦊', '🦉', '🍪', '🎄', '⭐', '🧣', '🎿', '🛷', '🧸',
+  '🎅', '🐘', '🧝', '⛄', '🐻‍❄️', '🦌', '🍪', '🐧', '👹', '🦊',
 ];
 
 export const PLAYER_COLORS = [

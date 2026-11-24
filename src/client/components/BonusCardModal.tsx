@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Sparkles, Zap, AlertTriangle, Check, X } from 'lucide-react';
 import { BONUS_CARDS, BRAWL_GAME_IDS, HEAD_TO_HEAD_IDS, MINI_GAMES } from '../../shared/catalog';
 import type { BonusCardId, MiniGameId, RoomState } from '../../shared/types';
+import { PlayerAvatar } from './PlayerAvatar';
 
 interface AnnouncementBannerProps {
   state: RoomState;
@@ -103,9 +104,9 @@ export function GameAnnouncementOverlay({
           return (
             <div
               key={pid}
-              className="flex items-center gap-2 rounded-2xl bg-emerald-950/80 border border-amber-300/30 px-4 py-2"
+              className="flex items-center gap-2.5 rounded-2xl bg-emerald-950/85 border border-amber-300/40 px-4 py-2 shadow-md"
             >
-              <span className="text-2xl">{p.avatar}</span>
+              <PlayerAvatar avatar={p.avatar} size="sm" />
               <span className="font-bold text-amber-50">{p.name}</span>
             </div>
           );

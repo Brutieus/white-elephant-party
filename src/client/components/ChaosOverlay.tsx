@@ -4,6 +4,7 @@ import { Bomb, Lock, ArrowRight, Repeat, Sparkles, CheckCircle2 } from 'lucide-r
 import type { RoomState } from '../../shared/types';
 import { isPlayerPadlocked } from '../../shared/logic';
 import { sfx } from '../lib/sound';
+import { PlayerAvatar } from './PlayerAvatar';
 
 interface ChaosOverlayProps {
   state: RoomState;
@@ -238,16 +239,20 @@ export function ChaosOverlay({
           {!chaos.bombExploded ? (
             <div>
               <motion.div
-                animate={{ scale: [1, 1.08, 1] }}
+                animate={{ scale: [1, 1.07, 1] }}
                 transition={{ repeat: Infinity, duration: 0.45 }}
-                className="mx-auto inline-flex items-center gap-3 rounded-3xl bg-red-600/30 border-2 border-red-400 px-6 py-4 crimson-glow"
+                className="mx-auto inline-flex items-center gap-4 rounded-3xl bg-red-600/35 border-2 border-red-300/80 px-6 py-4 crimson-glow"
               >
-                <Bomb className="h-10 w-10 text-red-300" />
+                <img
+                  src="/art/bomb-3d.jpg"
+                  alt="Hot Potato Holiday Bomb"
+                  className="h-16 w-16 rounded-2xl object-cover border-2 border-amber-300 shadow-lg"
+                />
                 <div className="text-left">
                   <div className="text-xs uppercase tracking-widest text-red-200 font-bold">Bomb Holder</div>
-                  <div className="text-2xl font-extrabold text-white">
-                    {state.players[chaos.bombHolderId || '']?.avatar}{' '}
-                    {state.players[chaos.bombHolderId || '']?.name}
+                  <div className="flex items-center gap-2 text-2xl font-extrabold text-white mt-0.5">
+                    <PlayerAvatar avatar={state.players[chaos.bombHolderId || '']?.avatar || '🎅'} size="sm" />
+                    <span>{state.players[chaos.bombHolderId || '']?.name}</span>
                   </div>
                 </div>
               </motion.div>

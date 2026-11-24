@@ -2,6 +2,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Eye, EyeOff, Gift, Sparkles, X } from 'lucide-react';
 import type { PeekReveal, RoomState } from '../../shared/types';
 import { getNeighbors } from '../../shared/logic';
+import { PlayerAvatar } from './PlayerAvatar';
 
 interface PeekModalProps {
   state: RoomState;
@@ -40,9 +41,11 @@ export function PeekModal({ state, myPlayerId, mode, reveal, onSelectPeek, onClo
 
             {reveal ? (
               <div className="text-center">
-                <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-400/20 border border-amber-300/50 text-amber-300">
-                  <Gift className="h-8 w-8" />
-                </div>
+                <img
+                  src="/art/gift-3d.jpg"
+                  alt="Secret Mystery Gift"
+                  className="mx-auto mb-3 h-20 w-20 rounded-2xl object-cover border-2 border-amber-300 shadow-lg"
+                />
                 <div className="text-xs font-extrabold uppercase tracking-widest text-amber-300">
                   🤫 Secret Peek — Eyes Only!
                 </div>
@@ -122,7 +125,7 @@ export function PeekModal({ state, myPlayerId, mode, reveal, onSelectPeek, onClo
                         onClick={() => onSelectPeek('any', pid)}
                         className="flex items-center gap-2 rounded-xl border border-amber-300/35 bg-amber-400/10 hover:bg-amber-400/25 px-3 py-2.5 text-sm font-bold text-white"
                       >
-                        <span>{p.avatar}</span>
+                        <PlayerAvatar avatar={p.avatar} size="xs" />
                         <span className="truncate">{p.name}</span>
                       </button>
                     );

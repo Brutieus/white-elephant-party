@@ -24,6 +24,7 @@ import { ChaosOverlay } from '../components/ChaosOverlay';
 import { GameAnnouncementOverlay } from '../components/BonusCardModal';
 import { WinnerRewardModal } from '../components/WinnerRewardModal';
 import { ContinueGateBanner } from '../components/ContinueGateBanner';
+import { PlayerAvatar } from '../components/PlayerAvatar';
 import { MiniGameHostView } from '../minigames/MiniGameHostView';
 
 interface HostScreenProps {
@@ -242,20 +243,24 @@ export function HostScreen({ roomCode, onExit }: HostScreenProps) {
         </div>
       </header>
 
-      {/* Live Santa Voice Announcer Banner */}
+      {/* Live Santa Voice Announcer Banner with 3D Pixar Santa Portrait */}
       {state.santaSpeech && (
         <motion.div
           key={state.santaSpeech.id}
           initial={{ opacity: 0, y: -8 }}
           animate={{ opacity: 1, y: 0 }}
-          className="mb-4 flex items-center gap-3.5 rounded-2xl bg-gradient-to-r from-red-950/90 via-[#1f1010]/90 to-emerald-950/80 border border-amber-400/35 px-4 py-3 shadow-lg"
+          className="mb-4 flex items-center gap-4 rounded-2xl bg-gradient-to-r from-red-950/92 via-[#231015]/92 to-emerald-950/88 border-2 border-amber-300/45 px-4 py-3 shadow-[0_14px_30px_rgba(0,0,0,0.5)]"
         >
           <button
             onClick={() => santaVoice.speakNow(state.santaSpeech!.text, state.santaSpeech!.mood)}
             title="Replay Santa Announcement"
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-red-600/40 border border-amber-300/60 text-2xl shadow hover:scale-105 transition"
+            className="shrink-0 rounded-full p-0.5 bg-gradient-to-b from-amber-200 to-amber-500 shadow-lg hover:scale-105 transition"
           >
-            🎅
+            <img
+              src="/art/santa-announcer.jpg"
+              alt="Santa Claus Host"
+              className="h-14 w-14 rounded-full object-cover"
+            />
           </button>
           <div className="flex-1 min-w-0">
             <div className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-amber-300">
@@ -460,14 +465,18 @@ export function HostScreen({ roomCode, onExit }: HostScreenProps) {
           {/* WINNER REWARD (Display-Only!) */}
           {state.phase === 'reward' && <WinnerRewardModal state={state} role="host" />}
 
-          {/* FINAL BIG GIFT REVEAL */}
+              {/* FINAL BIG GIFT REVEAL */}
           {state.phase === 'big-reveal' && (
             <motion.div
               initial={{ opacity: 0, scale: 0.94 }}
               animate={{ opacity: 1, scale: 1 }}
               className="glass-card rounded-3xl p-8 text-center border-2 border-amber-400 gold-glow"
             >
-              <div className="text-6xl mb-2">🎉🎁🎄</div>
+              <img
+                src="/art/gift-3d.jpg"
+                alt="Big Gift Reveal"
+                className="mx-auto mb-3 h-24 w-24 rounded-3xl object-cover border-2 border-amber-300 shadow-xl"
+              />
               <h2 className="font-display text-4xl md:text-5xl font-extrabold text-amber-200">
                 The Big Gift Reveal!
               </h2>
@@ -484,7 +493,7 @@ export function HostScreen({ roomCode, onExit }: HostScreenProps) {
                       key={pid}
                       className="rounded-2xl bg-[#071512]/90 border border-amber-300/35 p-4 flex items-center gap-3.5"
                     >
-                      <div className="text-3xl">{p.avatar}</div>
+                      <PlayerAvatar avatar={p.avatar} size="lg" />
                       <div className="min-w-0 flex-1">
                         <div className="font-extrabold text-white">{p.name}</div>
                         {g && (
@@ -536,9 +545,9 @@ export function HostScreen({ roomCode, onExit }: HostScreenProps) {
                       key={pid}
                       className="flex items-center justify-between gap-2 rounded-xl bg-white/5 border border-white/10 px-3 py-2"
                     >
-                      <div className="flex items-center gap-2 min-w-0">
+                      <div className="flex items-center gap-2.5 min-w-0">
                         <span className="text-[10px] font-bold text-amber-300/70 w-4">{idx + 1}.</span>
-                        <span className="text-xl">{p.avatar}</span>
+                        <PlayerAvatar avatar={p.avatar} size="sm" />
                         <div className="min-w-0">
                           <div className="text-xs font-extrabold text-white truncate flex items-center gap-1">
                             <span>{p.name}</span>

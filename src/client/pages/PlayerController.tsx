@@ -28,6 +28,7 @@ import { GameAnnouncementOverlay } from '../components/BonusCardModal';
 import { PeekModal } from '../components/PeekModal';
 import { WinnerRewardModal } from '../components/WinnerRewardModal';
 import { ContinueGateBanner } from '../components/ContinueGateBanner';
+import { AVATAR_3D_LIST, PlayerAvatar } from '../components/PlayerAvatar';
 import { MiniGameController } from '../minigames/MiniGameController';
 
 interface PlayerControllerProps {
@@ -138,9 +139,13 @@ export function PlayerController({ initialRoomCode, onExit }: PlayerControllerPr
 
         <div className="glass-card rounded-3xl p-6">
           <div className="text-center mb-5">
-            <div className="text-4xl mb-1">🎁</div>
+            <img
+              src="/art/mascot-elephant.jpg"
+              alt="White Elephant Party"
+              className="mx-auto mb-2 h-20 w-20 rounded-2xl object-cover border-2 border-amber-300/80 shadow-lg"
+            />
             <h1 className="font-display text-3xl font-extrabold text-amber-100">Join Party</h1>
-            <p className="text-xs text-amber-100/70 mt-1">Your phone is your private White Elephant controller</p>
+            <p className="text-xs text-amber-100/70 mt-1">Pick your 3D character &amp; control the party from your phone</p>
           </div>
 
           {errorMsg && (
@@ -182,22 +187,29 @@ export function PlayerController({ initialRoomCode, onExit }: PlayerControllerPr
             </div>
 
             <div>
-              <label className="block text-[11px] font-extrabold uppercase tracking-wider text-amber-200 mb-1.5">
-                Choose Your Avatar
+              <label className="block text-[11px] font-extrabold uppercase tracking-wider text-amber-200 mb-2">
+                Choose Your 3D Character
               </label>
-              <div className="grid grid-cols-8 gap-1.5">
-                {AVATARS.map((av) => (
+              <div className="grid grid-cols-5 gap-2">
+                {AVATAR_3D_LIST.map((av) => (
                   <button
                     type="button"
-                    key={av}
-                    onClick={() => setAvatar(av)}
-                    className={`rounded-xl py-1.5 text-xl transition ${
-                      avatar === av
-                        ? 'bg-amber-400/30 ring-2 ring-amber-300 scale-110'
+                    key={av.id}
+                    onClick={() => setAvatar(av.id)}
+                    className={`flex flex-col items-center gap-1 rounded-2xl p-1.5 transition ${
+                      avatar === av.id
+                        ? 'bg-amber-400/30 ring-2 ring-amber-300 scale-105'
                         : 'bg-white/5 hover:bg-white/10'
                     }`}
                   >
-                    {av}
+                    <img
+                      src={av.src}
+                      alt={av.label}
+                      className="h-12 w-12 rounded-full object-cover border border-amber-200/60 shadow"
+                    />
+                    <span className="text-[9px] font-bold text-amber-100 truncate max-w-full">
+                      {av.label}
+                    </span>
                   </button>
                 ))}
               </div>
@@ -257,7 +269,7 @@ export function PlayerController({ initialRoomCode, onExit }: PlayerControllerPr
       {/* Persistent Player Status Header */}
       <header className="glass-card rounded-2xl px-3.5 py-2.5 mb-3 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="text-3xl">{me.avatar}</div>
+          <PlayerAvatar avatar={me.avatar} size="md" />
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
               <span className="font-extrabold text-sm text-white truncate">{me.name}</span>
@@ -367,7 +379,7 @@ export function PlayerController({ initialRoomCode, onExit }: PlayerControllerPr
                               : 'border-white/15 bg-white/5 text-amber-100'
                           }`}
                         >
-                          <span>{p.avatar}</span>
+                          <PlayerAvatar avatar={p.avatar} size="xs" />
                           <span className="truncate">{p.name}</span>
                           {isLeft && <span className="ml-auto text-[10px] text-emerald-300">LEFT</span>}
                         </button>
@@ -567,8 +579,9 @@ export function PlayerController({ initialRoomCode, onExit }: PlayerControllerPr
                               : 'border-amber-300/40 bg-amber-400/15 hover:bg-amber-400/30 text-white'
                           }`}
                         >
-                          <span>
-                            {p.avatar} {p.name}
+                          <span className="inline-flex items-center gap-2">
+                            <PlayerAvatar avatar={p.avatar} size="sm" />
+                            <span>{p.name}</span>
                           </span>
                           <span className="text-xs text-amber-200">
                             {locked ? '🔒 Locked' : g ? `#${g.labelNumber} "${g.clue}"` : 'Challenge'}

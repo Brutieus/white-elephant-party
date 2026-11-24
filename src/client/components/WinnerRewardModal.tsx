@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { motion } from 'framer-motion';
 import { Trophy, ShieldCheck, Repeat, Hand } from 'lucide-react';
 import type { RoomState } from '../../shared/types';
+import { PlayerAvatar } from './PlayerAvatar';
 
 interface WinnerRewardModalProps {
   state: RoomState;
@@ -50,8 +51,9 @@ export function WinnerRewardModal({
       <div className="text-xs font-extrabold uppercase tracking-widest text-amber-300">
         {reward.mode === 'brawl' ? 'Group Brawl Champion' : 'Head-to-Head Winner'}
       </div>
-      <h2 className="font-display text-3xl md:text-4xl font-extrabold text-white mt-1">
-        {winner?.avatar} {winner?.name} Wins!
+      <h2 className="font-display text-3xl md:text-4xl font-extrabold text-white mt-2 flex items-center justify-center gap-3">
+        {winner && <PlayerAvatar avatar={winner.avatar} size="md" />}
+        <span>{winner?.name} Wins!</span>
       </h2>
 
       {reward.resolved ? (
