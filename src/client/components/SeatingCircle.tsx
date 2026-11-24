@@ -85,24 +85,25 @@ export function SeatingCircle({
         compact ? 'h-[320px] w-[320px]' : 'h-[470px] w-[470px] xl:h-[540px] xl:w-[540px]'
       }`}
     >
-      {/* Festive circular table ring */}
-      <div className="pointer-events-none absolute inset-[11%] rounded-full border-2 border-dashed border-amber-300/25 bg-gradient-to-br from-emerald-950/60 via-[#0a211b]/80 to-red-950/40 shadow-[inset_0_0_60px_rgba(0,0,0,0.65)]" />
+      {/* Cozy Braided Holiday Rug & Gift Pile Center */}
+      <div className="pointer-events-none absolute inset-[13%] rounded-full braided-rug border-4 border-amber-300/35 shadow-[inset_0_0_55px_rgba(0,0,0,0.6),0_15px_35px_rgba(0,0,0,0.45)]" />
 
       {/* Center Emblem */}
       <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center px-16">
         {count === 0 ? (
-          <div className="text-amber-100/70">
-            <div className="text-4xl mb-2">🎄</div>
-            <p className="text-sm font-semibold">Waiting for players to join the circle...</p>
+          <div className="rounded-3xl bg-[#071612]/85 border border-amber-300/35 px-5 py-4 text-amber-100/85 shadow-xl">
+            <div className="text-4xl mb-1">🎁🎄🎁</div>
+            <p className="text-xs font-bold">Scan the QR code to pull up a chair!</p>
           </div>
         ) : (
-          <div className="rounded-full bg-[#091c17]/80 border border-amber-400/25 px-5 py-3 shadow-lg backdrop-blur-md">
-            <div className="text-[11px] uppercase tracking-[0.2em] text-amber-300/80 font-bold">
+          <div className="rounded-full bg-[#091c17]/90 border-2 border-amber-300/45 px-5 py-3.5 shadow-2xl backdrop-blur-md">
+            <div className="text-2xl leading-none mb-1">🎁🐘🎁</div>
+            <div className="text-[10px] uppercase tracking-[0.2em] text-amber-300 font-extrabold">
               {state.phase === 'lobby'
                 ? 'Seating Circle'
                 : `Round ${state.currentRound}/${state.totalRounds}`}
             </div>
-            <div className="font-display text-lg font-extrabold text-amber-50 leading-tight mt-0.5">
+            <div className="font-display text-base font-extrabold text-amber-50 leading-tight mt-0.5">
               {count} Gifts in Play
             </div>
             {interactiveReorder && (

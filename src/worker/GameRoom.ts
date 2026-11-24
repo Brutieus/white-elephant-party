@@ -65,6 +65,8 @@ export class GameRoom extends DurableObject {
   private clients = new Map<WebSocket, ClientConn>();
   private tickTimer: ReturnType<typeof setInterval> | null = null;
   private botTimer: ReturnType<typeof setTimeout> | null = null;
+  private continueTimer: ReturnType<typeof setTimeout> | null = null;
+  private onContinueCallback: (() => void) | null = null;
   private speechCounter = 1;
   private swapAnimCounter = 1;
   private botCounter = 0;
@@ -74,6 +76,8 @@ export class GameRoom extends DurableObject {
       this.stateData = {
         roomCode,
         phase: 'lobby',
+        vipPlayerId: null,
+        continueGate: null,
         totalRounds: 5,
         currentRound: 0,
         roundType: 'shuffle',
@@ -204,6 +208,56 @@ export class GameRoom extends DurableObject {
       clearTimeout(this.botTimer);
       this.botTimer = null;
     }
+    if (this.continueTimer) {
+      clearTimeout(this.continueTimer);
+      this.continueTimer = null;
+    }
+    this.onContinueCallback = null;
+    if (this.stateData) {
+      this.stateData.continueGate = null;
+    }
+  }
+
+  private startContinueGate(
+    prompt: string,
+    buttonLabel: string,
+    durationSec: number,
+    onAdvance: () => void
+  ) {
+    const st = this.stateData!;
+    if (this.continueTimer) {
+      clearTimeout(this.continueTimer);
+      this.continueTimer = null;
+    }
+    const humans = st.seatOrder.filter((id) => !st.players[id]?.isBot && st.players[id]?.connected);
+    const neededCount = humans.length === 0 ? 1 : Math.max(1, Math.ceil(humans.length * (2 / 3)));
+    st.continueGate = {
+      prompt,
+      buttonLabel,
+      readyPlayerIds: [],
+      neededCount,
+      totalHumans: humans.length,
+      autoAdvanceAt: Date.now() + durationSec * 1000,
+      durationSec,
+    };
+    this.onContinueCallback = onAdvance;
+    this.continueTimer = setTimeout(() => {
+      this.triggerContinueGateAdvance();
+    }, durationSec * 1000);
+    this.broadcastState();
+  }
+
+  private triggerContinueGateAdvance() {
+    const cb = this.onContinueCallback;
+    if (this.continueTimer) {
+      clearTimeout(this.continueTimer);
+      this.continueTimer = null;
+    }
+    this.onContinueCallback = null;
+    if (this.stateData) {
+      this.stateData.continueGate = null;
+    }
+    if (cb) cb();
   }
 
   private spawnBot() {
@@ -321,6 +375,9 @@ export class GameRoom extends DurableObject {
           peekedGiftIds: [],
         };
         st.seatOrder.push(playerId);
+        if (!st.vipPlayerId || !st.players[st.vipPlayerId]) {
+          st.vipPlayerId = playerId;
+        }
         conn.role = 'player';
         conn.playerId = playerId;
 
@@ -636,6 +693,20 @@ export class GameRoom extends DurableObject {
         return;
       }
 
+      case 'vote-continue': {
+        if (!conn.playerId || !st.continueGate) return;
+        const gate = st.continueGate;
+        if (!gate.readyPlayerIds.includes(conn.playerId)) {
+          gate.readyPlayerIds = [...gate.readyPlayerIds, conn.playerId];
+          if (gate.readyPlayerIds.length >= gate.neededCount) {
+            this.triggerContinueGateAdvance();
+            return;
+          }
+          this.broadcastState();
+        }
+        return;
+      }
+
       case 'chaos-padlock-select': {
         if (st.phase !== 'chaos' || st.chaos?.eventId !== 'padlock') return;
         if (st.chaos.applied) return;
@@ -646,7 +717,12 @@ export class GameRoom extends DurableObject {
         st.chaos.applied = true;
         this.logEvent(`🔒 ${target.name}'s seat is PADLOCKED for the next 2 rounds!`);
         this.saySanta(`Clang! ${target.name}'s gift is padlocked tight for two full rounds! Nobody can touch it!`, 'dramatic');
-        this.broadcastState();
+        this.startContinueGate(
+          `${target.name}'s gift is Padlocked! Tap Continue when ready.`,
+          'Continue →',
+          10,
+          () => this.applyAndFinishChaos()
+        );
         return;
       }
 
@@ -908,7 +984,12 @@ export class GameRoom extends DurableObject {
         }
         winner.roundLocked = true;
         st.reward.resolved = true;
-        this.broadcastState();
+        this.startContinueGate(
+          'Gift swap complete! Tap Continue for the next turn.',
+          'Continue →',
+          10,
+          () => this.finishTurn()
+        );
         return;
       }
 
@@ -937,22 +1018,33 @@ export class GameRoom extends DurableObject {
           this.saySanta(`Mischievous! ${winner.name} forces ${st.players[msg.targetA].name} and ${st.players[msg.targetB].name} to swap gifts!`, 'celebrate');
         }
         st.reward.resolved = true;
-        this.broadcastState();
+        this.startContinueGate(
+          'Brawl reward complete! Tap Continue for the next turn.',
+          'Continue →',
+          10,
+          () => this.finishTurn()
+        );
         return;
       }
 
-      case 'restart-game': {
+      case 'restart-lobby': {
         this.clearTimers();
         const code = st.roomCode;
-        const oldPlayers = Object.values(st.players);
+        const oldOrder = [...st.seatOrder];
+        const oldPlayers = { ...st.players };
+        const oldGifts = { ...st.gifts };
+        const oldRounds = st.totalRounds;
         this.stateData = null;
         const fresh = this.ensureState(code);
-        // Keep connected human players in lobby for an instant rematch!
-        oldPlayers.forEach((p, idx) => {
+        fresh.totalRounds = oldRounds;
+        oldOrder.forEach((pid) => {
+          const p = oldPlayers[pid];
+          if (!p) return;
           if (!p.isBot && p.connected) {
+            const idx = fresh.seatOrder.length;
             const wrap = GIFT_WRAPS[idx % GIFT_WRAPS.length];
             const giftId = `g_${p.id}`;
-            const oldGift = st.gifts[p.giftId];
+            const oldGift = Object.values(oldGifts).find((g) => g.originalOwnerId === p.id) || oldGifts[p.giftId];
             fresh.gifts[giftId] = {
               id: giftId,
               originalOwnerId: p.id,
@@ -976,9 +1068,46 @@ export class GameRoom extends DurableObject {
               peekedGiftIds: [],
             };
             fresh.seatOrder.push(p.id);
+            if (!fresh.vipPlayerId) fresh.vipPlayerId = p.id;
           }
         });
         this.broadcastState();
+        return;
+      }
+
+      case 'restart-game': {
+        this.clearTimers();
+        if (st.seatOrder.length < 2) {
+          st.phase = 'lobby';
+          this.broadcastState();
+          return;
+        }
+        // Reset everyone's gifts, locks, and cards, then immediately restart Round 1!
+        st.seatOrder.forEach((pid, idx) => {
+          const p = st.players[pid];
+          const origGift = Object.values(st.gifts).find((g) => g.originalOwnerId === pid);
+          if (origGift) p.giftId = origGift.id;
+          p.padlockRoundsLeft = 0;
+          p.roundLocked = false;
+          p.miniGameCount = 0;
+          p.groupAvoidPingsLeft = 0;
+          p.bonusCard = null;
+          p.bonusCardUsed = false;
+          p.hasPendingPeek = false;
+          p.peekedGiftIds = [];
+          if (st.gifts[p.giftId]) st.gifts[p.giftId].labelNumber = idx + 1;
+        });
+        st.seatingLocked = true;
+        st.currentRound = 0;
+        st.bonusCardsDealt = false;
+        st.chaos = null;
+        st.announcement = null;
+        st.miniGame = null;
+        st.reward = null;
+        st.peekWavePlan = buildPeekWavePlan(st.seatOrder, st.totalRounds);
+        st.turnsPerRound = Math.max(3, Math.min(6, st.seatOrder.length));
+        this.logEvent('🔄 Game restarted from Round 1 with the same seating circle!');
+        this.beginNextRound();
         return;
       }
     }
@@ -1039,7 +1168,19 @@ export class GameRoom extends DurableObject {
       }`,
       st.roundType === 'finale' ? 'dramatic' : 'jolly'
     );
-    this.broadcastState();
+    this.startContinueGate(
+      `Round ${st.currentRound} is starting! Tap Continue on your phone when ready.`,
+      `Start Round ${st.currentRound} →`,
+      12,
+      () => {
+        const firstGameRound = getFirstGameRound(st.totalRounds);
+        if (!st.bonusCardsDealt && st.currentRound >= firstGameRound) {
+          this.dealBonusCards();
+        } else {
+          this.enterTurnIdle();
+        }
+      }
+    );
   }
 
   private dealBonusCards() {
@@ -1057,7 +1198,23 @@ export class GameRoom extends DurableObject {
       'Ho ho ho! Mini-games are now unlocked, and I just slipped ONE secret Bonus Card onto every phone! Save it for the perfect moment!',
       'celebrate'
     );
-    this.broadcastState();
+    this.startContinueGate(
+      'Check your secret Bonus Card on your phone! Tap Continue when ready.',
+      'Got My Card — Continue →',
+      14,
+      () => this.enterTurnIdle()
+    );
+  }
+
+  private enterTurnIdle() {
+    const st = this.stateData!;
+    st.phase = 'turn-idle';
+    this.startContinueGate(
+      'Next turn coming up! Use a Secret Peek or Bonus Card now, or tap Continue.',
+      'Next Turn →',
+      7,
+      () => this.startNextTurn()
+    );
   }
 
   private startNextTurn() {
@@ -1118,8 +1275,7 @@ export class GameRoom extends DurableObject {
     if (st.turnInRound >= st.turnsPerRound) {
       this.beginNextRound();
     } else {
-      st.phase = 'turn-idle';
-      this.broadcastState();
+      this.enterTurnIdle();
     }
   }
 
@@ -1152,6 +1308,14 @@ export class GameRoom extends DurableObject {
         `All aboard the Conveyor Belt! Pass your gifts ${steps} ${steps === 1 ? 'seat' : 'seats'} to the ${direction}! Check your phones for who gets your present!`,
         'jolly'
       );
+      this.logEvent(`${meta.emoji} Chaos Event: ${meta.name}`);
+      this.startContinueGate(
+        'Pass your physical gifts now! Tap Continue once you have your new gift.',
+        '✅ Passed Gift — Continue',
+        18,
+        () => this.applyAndFinishChaos()
+      );
+      return;
     } else if (eventId === 'cross-fire') {
       const { pairs, sitOutPlayerId } = computeCrossFirePairs(st.seatOrder, st.players);
       st.chaos = {
@@ -1166,6 +1330,14 @@ export class GameRoom extends DurableObject {
         applied: false,
       };
       this.saySanta('Cross-Fire! Look straight across the room and trade presents with your paired partner!', 'dramatic');
+      this.logEvent(`${meta.emoji} Chaos Event: ${meta.name}`);
+      this.startContinueGate(
+        'Trade gifts with your Cross-Fire partner! Tap Continue once swapped.',
+        '✅ Swapped Gift — Continue',
+        18,
+        () => this.applyAndFinishChaos()
+      );
+      return;
     } else if (eventId === 'demographic-pivot') {
       const pivotPrompt = pickRandom(DEMOGRAPHIC_PIVOTS);
       st.chaos = {
@@ -1178,6 +1350,14 @@ export class GameRoom extends DurableObject {
         applied: false,
       };
       this.saySanta(`Demographic Pivot! ${pivotPrompt} Tap who you traded with on your phone!`, 'jolly');
+      this.logEvent(`${meta.emoji} Chaos Event: ${meta.name}`);
+      this.startContinueGate(
+        'Standing players: trade gifts & tap your partner, then everyone tap Continue!',
+        '✅ Done — Continue',
+        25,
+        () => this.applyAndFinishChaos()
+      );
+      return;
     } else if (eventId === 'hot-potato') {
       const fuseMs = 9500 + Math.floor(Math.random() * 5500);
       const now = Date.now();
@@ -1214,7 +1394,12 @@ export class GameRoom extends DurableObject {
             st.chaos.padlockTargetId = target;
             st.chaos.applied = true;
             this.logEvent(`🔒 ${actor.name} padlocked ${st.players[target].name}'s gift for 2 rounds!`);
-            this.broadcastState();
+            this.startContinueGate(
+              `${st.players[target].name}'s gift is Padlocked! Tap Continue when ready.`,
+              'Continue →',
+              10,
+              () => this.applyAndFinishChaos()
+            );
           }
         }, 1800);
       }
@@ -1288,7 +1473,12 @@ export class GameRoom extends DurableObject {
     const names = blownUp.map((id) => st.players[id]?.name).join(', ');
     this.logEvent(`💥 BOOM! Hot Potato exploded on ${names}!`);
     this.saySanta(`KABOOM! ${names} got caught in the blast! Check your phones for your mandatory gift swaps!`, 'dramatic');
-    this.broadcastState();
+    this.startContinueGate(
+      'Execute the Hot Potato blast swaps! Tap Continue once swapped.',
+      '✅ Swaps Done — Continue',
+      18,
+      () => this.applyAndFinishChaos()
+    );
   }
 
   private applyAndFinishChaos() {
@@ -1353,6 +1543,14 @@ export class GameRoom extends DurableObject {
           this.startAnnouncement('1v1', attackerId, [attackerId, target]);
         }
       }, 1800);
+    } else {
+      // Safety auto-pick after 25s so the game never stalls if someone puts down their phone
+      this.botTimer = setTimeout(() => {
+        if (st.phase === 'challenge-select' && st.activePlayerId === attackerId) {
+          const target = pickRandom(unlockedTargets);
+          this.startAnnouncement('1v1', attackerId, [attackerId, target]);
+        }
+      }, 25000);
     }
   }
 
@@ -2111,7 +2309,12 @@ export class GameRoom extends DurableObject {
             }
           }
           st.reward.resolved = true;
-          this.broadcastState();
+          this.startContinueGate(
+            'Reward complete! Tap Continue for the next turn.',
+            'Continue →',
+            10,
+            () => this.finishTurn()
+          );
         }, 2000);
       }
     }, 2400);

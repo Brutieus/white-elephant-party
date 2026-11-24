@@ -9,10 +9,11 @@
   body {
     font-family: var(--font-sans);
     background:
-      radial-gradient(circle at 15% 15%, rgba(185, 28, 28, 0.22), transparent 42%),
-      radial-gradient(circle at 85% 20%, rgba(245, 196, 81, 0.14), transparent 40%),
-      radial-gradient(circle at 50% 95%, rgba(16, 185, 129, 0.16), transparent 50%),
-      #071512;
+      radial-gradient(ellipse at 50% -10%, rgba(45, 212, 191, 0.24), transparent 52%),
+      radial-gradient(circle at 18% 18%, rgba(185, 28, 28, 0.26), transparent 44%),
+      radial-gradient(circle at 85% 22%, rgba(245, 196, 81, 0.16), transparent 42%),
+      radial-gradient(circle at 50% 95%, rgba(16, 185, 129, 0.18), transparent 50%),
+      linear-gradient(180deg, #071926 0%, #071713 55%, #06120f 100%);
     min-height: 100dvh;
     color: #fdf8ef;
     overflow-x: hidden;
@@ -25,11 +26,44 @@
 
 .glass-card {
   background: linear-gradient(155deg, rgba(16, 40, 33, 0.86), rgba(8, 23, 19, 0.92));
-  border: 1px solid rgba(251, 191, 36, 0.22);
+  border: 1px solid rgba(251, 191, 36, 0.24);
   box-shadow:
     0 20px 50px rgba(0, 0, 0, 0.45),
     inset 0 1px 0 rgba(255, 255, 255, 0.08);
   backdrop-filter: blur(14px);
+}
+
+.wood-sign {
+  background: linear-gradient(180deg, #7c4a24 0%, #5b3316 100%);
+  border: 2px solid #9a6134;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45), inset 0 2px 0 rgba(255, 232, 195, 0.22);
+}
+
+.candy-cane-ring {
+  background: repeating-linear-gradient(
+    -45deg,
+    #dc2626 0px,
+    #dc2626 12px,
+    #ffffff 12px,
+    #ffffff 24px,
+    #15803d 24px,
+    #15803d 36px,
+    #ffffff 36px,
+    #ffffff 48px
+  );
+}
+
+.braided-rug {
+  background:
+    repeating-radial-gradient(
+      circle at center,
+      rgba(185, 28, 28, 0.52) 0px,
+      rgba(185, 28, 28, 0.52) 16px,
+      rgba(21, 128, 61, 0.45) 16px,
+      rgba(21, 128, 61, 0.45) 32px,
+      rgba(217, 119, 6, 0.34) 32px,
+      rgba(217, 119, 6, 0.34) 44px
+    );
 }
 
 .gold-glow {
@@ -38,6 +72,15 @@
 
 .crimson-glow {
   box-shadow: 0 0 28px rgba(239, 68, 68, 0.42), 0 8px 20px rgba(0, 0, 0, 0.4);
+}
+
+@keyframes bulbTwinkle {
+  0%, 100% { opacity: 0.7; transform: scale(0.95); }
+  50% { opacity: 1; transform: scale(1.12); }
+}
+
+.bulb-twinkle {
+  animation: bulbTwinkle 2.2s ease-in-out infinite;
 }
 
 /* Saboteur 5-second visual/control handicaps */
@@ -63,7 +106,6 @@
   transition: transform 0.2s ease;
 }
 
-/* Custom festive scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;

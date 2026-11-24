@@ -4,14 +4,18 @@ import {
   Eye,
   Gift,
   Lock,
+  Unlock,
   Shield,
-  Sparkles,
   Sun,
   Swords,
   AlertTriangle,
   Check,
   X,
   ArrowLeft,
+  Crown,
+  Bot,
+  Play,
+  Sparkles,
 } from 'lucide-react';
 import type { ClientMessage, PeekReveal, RoomState, ServerMessage } from '../../shared/types';
 import { AVATARS, BONUS_CARDS } from '../../shared/catalog';
@@ -23,6 +27,7 @@ import { ChaosOverlay } from '../components/ChaosOverlay';
 import { GameAnnouncementOverlay } from '../components/BonusCardModal';
 import { PeekModal } from '../components/PeekModal';
 import { WinnerRewardModal } from '../components/WinnerRewardModal';
+import { ContinueGateBanner } from '../components/ContinueGateBanner';
 import { MiniGameController } from '../minigames/MiniGameController';
 
 interface PlayerControllerProps {
@@ -314,56 +319,171 @@ export function PlayerController({ initialRoomCode, onExit }: PlayerControllerPr
 
       {/* MAIN CONTEXTUAL CONTROLLER AREA */}
       <main className="flex-1 space-y-4">
-        {/* LOBBY: ARCADE WAITING OR TAP WHO IS SITTING TO YOUR LEFT */}
+        {/* PHONE CONTINUE CONSENSUS BUTTON (2/3 of players or auto-countdown advances!) */}
+        {state.continueGate && (
+          <ContinueGateBanner
+            state={state}
+            role="player"
+            myPlayerId={myPlayerId}
+            onVoteContinue={() => send({ type: 'vote-continue' })}
+          />
+        )}
+
+        {/* LOBBY: ARCADE WAITING OR TAP WHO IS SITTING TO YOUR LEFT + VIP CAPTAIN CONTROLS */}
         {state.phase === 'lobby' && (
-          <div className="glass-card rounded-3xl p-5 space-y-4">
-            <div className="text-center">
-              <div className="text-3xl mb-1">{state.practiceMode ? '🎮' : '🪑'}</div>
-              <h2 className="font-display text-2xl font-extrabold text-white">
-                {state.practiceMode ? `Mini-Game Arcade ${state.roomCode}` : `You’re in Room ${state.roomCode}!`}
-              </h2>
-              <p className="text-xs text-amber-100/75 mt-1">
-                {state.practiceMode
-                  ? 'Connected! Waiting for the Arcade Host to pick the next mini-game...'
-                  : state.seatingLocked
-                    ? 'Seating is locked! Watch the TV for Santa to kick off the party.'
-                    : 'Help lock in the real-world seating circle: tap the person sitting immediately to your LEFT!'}
-              </p>
+          <div className="space-y-4">
+            <div className="glass-card rounded-3xl p-5 space-y-4">
+              <div className="text-center">
+                <div className="text-3xl mb-1">{state.practiceMode ? '🎮' : '🪑'}</div>
+                <h2 className="font-display text-2xl font-extrabold text-white">
+                  {state.practiceMode ? `Mini-Game Arcade ${state.roomCode}` : `You’re in Room ${state.roomCode}!`}
+                </h2>
+                <p className="text-xs text-amber-100/75 mt-1">
+                  {state.practiceMode
+                    ? 'Connected! Waiting for the Arcade Host to pick the next mini-game...'
+                    : state.seatingLocked
+                      ? 'Seating is locked! Ready to start the party.'
+                      : 'Help lock in the real-world seating circle: tap the person sitting immediately to your LEFT!'}
+                </p>
+              </div>
+
+              {!state.practiceMode && !state.seatingLocked && state.seatOrder.length > 1 && (
+                <div className="grid grid-cols-2 gap-2">
+                  {state.seatOrder
+                    .filter((id) => id !== myPlayerId)
+                    .map((pid) => {
+                      const p = state.players[pid];
+                      const isLeft = leftId === pid;
+                      return (
+                        <button
+                          key={pid}
+                          onClick={() => {
+                            sfx.pop();
+                            send({ type: 'set-left-neighbor', leftPlayerId: pid });
+                          }}
+                          className={`flex items-center gap-2 rounded-xl border px-3 py-2.5 text-sm font-bold transition ${
+                            isLeft
+                              ? 'border-emerald-400 bg-emerald-500/25 text-white'
+                              : 'border-white/15 bg-white/5 text-amber-100'
+                          }`}
+                        >
+                          <span>{p.avatar}</span>
+                          <span className="truncate">{p.name}</span>
+                          {isLeft && <span className="ml-auto text-[10px] text-emerald-300">LEFT</span>}
+                        </button>
+                      );
+                    })}
+                </div>
+              )}
+
+              {!state.practiceMode && (
+                <div className="rounded-xl bg-white/5 border border-white/10 p-3 text-xs text-amber-100/80 flex justify-between">
+                  <span>⬅️ Left: <strong>{leftId ? state.players[leftId]?.name : '—'}</strong></span>
+                  <span>Right: <strong>{rightId ? state.players[rightId]?.name : '—'}</strong> ➡️</span>
+                </div>
+              )}
             </div>
 
-            {!state.practiceMode && !state.seatingLocked && state.seatOrder.length > 1 && (
-              <div className="grid grid-cols-2 gap-2">
-                {state.seatOrder
-                  .filter((id) => id !== myPlayerId)
-                  .map((pid) => {
-                    const p = state.players[pid];
-                    const isLeft = leftId === pid;
-                    return (
+            {/* VIP ROOM CAPTAIN LOBBY CONTROLS ON PHONE (No TV Clicking Needed!) */}
+            {!state.practiceMode && state.vipPlayerId === myPlayerId && (
+              <div className="glass-card rounded-3xl p-5 border-2 border-amber-400/50 space-y-4">
+                <div className="flex items-center justify-between">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-amber-300">
+                    <Crown className="h-4 w-4" /> Room Captain Controls
+                  </span>
+                  <span className="text-xs font-bold text-emerald-300">{state.seatOrder.length} Players</span>
+                </div>
+
+                {/* Round Pacing */}
+                <div className="space-y-2">
+                  <div className="flex justify-between text-xs font-bold text-amber-100">
+                    <span>Rounds</span>
+                    <span className="text-amber-300">{state.totalRounds} Rounds</span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    {[
+                      { label: 'Quick (3)', r: 3 },
+                      { label: 'Standard (5)', r: 5 },
+                      { label: 'Marathon (7)', r: 7 },
+                    ].map((p) => (
                       <button
-                        key={pid}
-                        onClick={() => {
-                          sfx.pop();
-                          send({ type: 'set-left-neighbor', leftPlayerId: pid });
-                        }}
-                        className={`flex items-center gap-2 rounded-xl border px-3 py-2.5 text-sm font-bold transition ${
-                          isLeft
-                            ? 'border-emerald-400 bg-emerald-500/25 text-white'
-                            : 'border-white/15 bg-white/5 text-amber-100'
+                        key={p.r}
+                        onClick={() => send({ type: 'set-total-rounds', totalRounds: p.r })}
+                        className={`rounded-xl py-2 text-xs font-extrabold border ${
+                          state.totalRounds === p.r
+                            ? 'bg-amber-400 text-amber-950 border-amber-300'
+                            : 'bg-white/5 text-amber-100 border-white/15'
                         }`}
                       >
-                        <span>{p.avatar}</span>
-                        <span className="truncate">{p.name}</span>
-                        {isLeft && <span className="ml-auto text-[10px] text-emerald-300">LEFT</span>}
+                        {p.label}
                       </button>
-                    );
-                  })}
+                    ))}
+                  </div>
+                  <input
+                    type="range"
+                    min={1}
+                    max={10}
+                    value={state.totalRounds}
+                    onChange={(e) => send({ type: 'set-total-rounds', totalRounds: Number(e.target.value) })}
+                    className="w-full accent-amber-400"
+                  />
+                </div>
+
+                {/* Optional Demo Bots + Lock Seats */}
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    onClick={() => {
+                      sfx.pop();
+                      send({ type: 'add-bot' });
+                    }}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/10 border border-white/15 py-2.5 text-xs font-bold text-white"
+                  >
+                    <Bot className="h-4 w-4 text-emerald-300" /> + Add Bot
+                  </button>
+                  <button
+                    onClick={() => {
+                      const need = Math.max(1, 6 - state.seatOrder.length);
+                      for (let i = 0; i < need; i++) send({ type: 'add-bot' });
+                      sfx.pop();
+                    }}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-500/20 border border-emerald-400/40 py-2.5 text-xs font-bold text-emerald-100"
+                  >
+                    <Sparkles className="h-4 w-4" /> Fill to 6 Bots
+                  </button>
+                </div>
+
+                <div className="flex gap-2">
+                  <button
+                    onClick={() => send({ type: 'lock-seating', locked: !state.seatingLocked })}
+                    className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-3 py-3 text-xs font-extrabold ${
+                      state.seatingLocked
+                        ? 'bg-amber-400/20 border-amber-300 text-amber-200'
+                        : 'bg-white/5 border-white/15 text-amber-100'
+                    }`}
+                  >
+                    {state.seatingLocked ? <Lock className="h-4 w-4" /> : <Unlock className="h-4 w-4" />}
+                    {state.seatingLocked ? 'Locked' : 'Lock'}
+                  </button>
+                  <button
+                    disabled={state.seatOrder.length < 2}
+                    onClick={() => {
+                      sfx.jingleChime();
+                      send({ type: 'start-game' });
+                    }}
+                    className="flex-1 inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-500 py-3.5 text-base font-extrabold text-amber-950 shadow-xl disabled:opacity-40"
+                  >
+                    <Play className="h-5 w-5 fill-current" /> Start Party!
+                  </button>
+                </div>
               </div>
             )}
 
-            <div className="rounded-xl bg-white/5 border border-white/10 p-3 text-xs text-amber-100/80 flex justify-between">
-              <span>⬅️ Left: <strong>{leftId ? state.players[leftId]?.name : '—'}</strong></span>
-              <span>Right: <strong>{rightId ? state.players[rightId]?.name : '—'}</strong> ➡️</span>
-            </div>
+            {!state.practiceMode && state.vipPlayerId && state.vipPlayerId !== myPlayerId && (
+              <div className="rounded-2xl bg-white/5 border border-white/10 p-3.5 text-center text-xs text-amber-100/80">
+                <Crown className="inline h-3.5 w-3.5 text-amber-300 mr-1" />
+                Waiting for Room Captain <strong>{state.players[state.vipPlayerId]?.name}</strong> to start the party from their phone!
+              </div>
+            )}
           </div>
         )}
 

@@ -103,7 +103,7 @@ export function ChaosOverlay({
             </div>
           )}
 
-          {role === 'host' && (
+          {role === 'host' && onAckApply && (
             <button
               onClick={onAckApply}
               className="mt-6 inline-flex items-center gap-2 rounded-2xl bg-gradient-to-r from-emerald-400 to-teal-500 px-6 py-3.5 font-extrabold text-emerald-950 shadow-lg hover:brightness-110"
@@ -160,7 +160,7 @@ export function ChaosOverlay({
             </div>
           )}
 
-          {role === 'host' && (
+          {role === 'host' && onAckApply && (
             <button
               onClick={onAckApply}
               className="mt-6 inline-flex items-center gap-2 rounded-2xl bg-gradient-to-r from-amber-400 to-orange-500 px-6 py-3.5 font-extrabold text-amber-950 shadow-lg hover:brightness-110"
@@ -219,12 +219,14 @@ export function ChaosOverlay({
                   </div>
                 ))
               )}
-              <button
-                onClick={onAckApply}
-                className="mt-4 inline-flex items-center gap-2 rounded-2xl bg-gradient-to-r from-emerald-400 to-teal-500 px-6 py-3.5 font-extrabold text-emerald-950 shadow-lg"
-              >
-                <CheckCircle2 className="h-5 w-5" /> Finish Demographic Pivot
-              </button>
+              {onAckApply && (
+                <button
+                  onClick={onAckApply}
+                  className="mt-4 inline-flex items-center gap-2 rounded-2xl bg-gradient-to-r from-emerald-400 to-teal-500 px-6 py-3.5 font-extrabold text-emerald-950 shadow-lg"
+                >
+                  <CheckCircle2 className="h-5 w-5" /> Finish Demographic Pivot
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -322,7 +324,7 @@ export function ChaosOverlay({
                 ))}
               </div>
 
-              {role === 'host' && (
+              {role === 'host' && onAckApply && (
                 <button
                   onClick={onAckApply}
                   className="inline-flex items-center gap-2 rounded-2xl bg-gradient-to-r from-red-500 to-amber-500 px-6 py-3.5 font-extrabold text-white shadow-lg"
@@ -350,7 +352,7 @@ export function ChaosOverlay({
                   Immune to steals, swaps, and Conveyor Belt passes for the next 2 rounds.
                 </p>
               </div>
-              {role === 'host' && (
+              {role === 'host' && onAckApply && (
                 <button
                   onClick={onAckApply}
                   className="inline-flex items-center gap-2 rounded-2xl bg-amber-400 px-6 py-3 font-extrabold text-amber-950"

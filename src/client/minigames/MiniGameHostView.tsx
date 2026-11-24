@@ -6,7 +6,7 @@ import { MINI_GAMES } from '../../shared/catalog';
 
 interface MiniGameHostViewProps {
   state: RoomState;
-  onForceEnd: () => void;
+  onForceEnd?: () => void;
 }
 
 export function MiniGameHostView({ state, onForceEnd }: MiniGameHostViewProps) {
@@ -66,7 +66,7 @@ export function MiniGameHostView({ state, onForceEnd }: MiniGameHostViewProps) {
               </span>
             </div>
           )}
-          {mg.stage !== 'results' && (
+          {mg.stage !== 'results' && onForceEnd && (
             <button
               onClick={onForceEnd}
               className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 px-3 py-2 text-xs font-bold text-amber-100"

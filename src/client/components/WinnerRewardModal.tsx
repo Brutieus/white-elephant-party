@@ -59,7 +59,7 @@ export function WinnerRewardModal({
           <div className="rounded-2xl bg-emerald-500/20 border border-emerald-400/50 p-4 text-base font-bold text-emerald-100">
             {reward.summary}
           </div>
-          {role === 'host' && (
+          {role === 'host' && onContinue && (
             <button
               onClick={onContinue}
               className="inline-flex items-center gap-2 rounded-2xl bg-gradient-to-r from-amber-400 to-yellow-500 px-8 py-4 text-lg font-extrabold text-amber-950 shadow-xl"

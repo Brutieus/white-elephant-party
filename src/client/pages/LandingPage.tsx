@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { motion } from 'framer-motion';
-import { Tv, Smartphone, Sparkles, Gift, Users, Gamepad2, Bot } from 'lucide-react';
+import { Tv, Smartphone, Gamepad2, Bot, Users } from 'lucide-react';
 import { sfx } from '../lib/sound';
 import { santaVoice } from '../lib/santa';
 
@@ -10,9 +10,12 @@ interface LandingPageProps {
   onArcade: (roomCode: string, mode: 'solo' | 'friends') => void;
 }
 
+const BULB_COLORS = ['#ef4444', '#fbbf24', '#22c55e', '#38bdf8', '#f472b6'];
+
 export function LandingPage({ onHost, onJoin, onArcade }: LandingPageProps) {
   const [joinCode, setJoinCode] = useState('');
   const [creating, setCreating] = useState(false);
+  const [showMiniGamePicker, setShowMiniGamePicker] = useState(false);
 
   const allocateCode = async () => {
     try {
@@ -26,7 +29,7 @@ export function LandingPage({ onHost, onJoin, onArcade }: LandingPageProps) {
 
   const handleCreateRoom = async () => {
     sfx.jingleChime();
-    santaVoice.speakNow('Ho ho ho! Setting up your White Elephant Party room!', 'jolly');
+    santaVoice.speakNow('Ho ho ho! Setting up your White Elephant Party TV screen!', 'jolly');
     setCreating(true);
     const code = await allocateCode();
     setCreating(false);
@@ -50,132 +53,167 @@ export function LandingPage({ onHost, onJoin, onArcade }: LandingPageProps) {
   };
 
   return (
-    <div className="min-h-[100dvh] flex flex-col items-center justify-center px-4 py-10">
+    <div className="min-h-[100dvh] flex flex-col items-center justify-center px-4 py-6">
+      {/* Festive String Lights Top Garlands */}
+      <div className="pointer-events-none fixed top-0 inset-x-0 z-20 flex justify-around px-2 py-1.5 border-b border-emerald-900/60 bg-gradient-to-b from-emerald-950/80 to-transparent">
+        {Array.from({ length: 18 }).map((_, i) => {
+          const color = BULB_COLORS[i % BULB_COLORS.length];
+          return (
+            <span
+              key={i}
+              className="bulb-twinkle h-3 w-2.5 rounded-full"
+              style={{
+                backgroundColor: color,
+                boxShadow: `0 0 12px ${color}`,
+                animationDelay: `${(i % 5) * 0.35}s`,
+              }}
+            />
+          );
+        })}
+      </div>
+
       <motion.div
         initial={{ opacity: 0, y: 18 }}
         animate={{ opacity: 1, y: 0 }}
-        className="w-full max-w-4xl"
+        className="w-full max-w-4xl pt-6"
       >
-        {/* Hero Header */}
-        <div className="text-center mb-10">
-          <div className="inline-flex items-center gap-2 rounded-full bg-amber-400/15 border border-amber-300/35 px-4 py-1.5 text-xs font-extrabold uppercase tracking-[0.2em] text-amber-200 mb-4">
-            <Sparkles className="h-3.5 w-3.5 text-amber-300" /> Live Living-Room Holiday Game Show
+        {/* North Pole Holiday Title Sign */}
+        <div className="text-center mb-8 relative">
+          <div className="inline-flex items-center gap-2 wood-sign rounded-2xl px-5 py-1.5 text-xs font-extrabold uppercase tracking-[0.22em] text-amber-100 mb-3">
+            🎄 North Pole Party Edition 🎄
           </div>
-          <h1 className="font-display text-5xl md:text-7xl font-extrabold tracking-tight text-transparent bg-clip-text bg-gradient-to-b from-amber-100 via-amber-200 to-amber-500 drop-shadow">
-            White Elephant Party
-          </h1>
-          <p className="mt-3 text-base md:text-lg text-amber-100/80 max-w-2xl mx-auto">
-            Cast the Host Screen on your TV, grab your phones as controllers, lock in your physical circle, secretly peek at wrapped gifts, and battle across <strong className="text-amber-200">19 holiday mini-games</strong>!
+
+          <div className="relative inline-block">
+            <h1 className="font-display text-5xl sm:text-6xl md:text-7xl font-extrabold tracking-tight text-white drop-shadow-[0_6px_0_rgba(127,29,29,0.95)]">
+              <span className="text-red-400">Christmas</span>{' '}
+              <span className="text-amber-200">White Elephant</span>
+            </h1>
+            <div className="mt-2 inline-block wood-sign rounded-xl px-5 py-1 text-xs md:text-sm font-extrabold tracking-widest uppercase text-amber-200">
+              Gift Exchange · 19 Holiday Mini-Games
+            </div>
+          </div>
+
+          <p className="mt-3 text-sm md:text-base text-amber-100/80 max-w-xl mx-auto">
+            Put the Host Screen on your TV as a hands-free info board — everyone plays, peeks, votes, and advances rounds right from their phones!
           </p>
         </div>
 
-        {/* Two Primary Cards: Host TV vs Join Phone */}
+        {/* Two Snow-Capped Primary Cards (Inspired by Living-Room TV Mockup!) */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          {/* Host Card */}
-          <div className="glass-card rounded-3xl p-7 flex flex-col justify-between border-amber-400/35">
-            <div>
-              <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-red-600 to-rose-800 text-white shadow-lg mb-4">
-                <Tv className="h-7 w-7" />
+          {/* HOST GAME — Snow-Capped Crimson Red Card */}
+          <div className="relative rounded-3xl overflow-hidden border-2 border-red-300/50 bg-gradient-to-b from-red-600 via-red-700 to-red-900 shadow-[0_22px_50px_rgba(0,0,0,0.55)] flex flex-col justify-between">
+            {/* Snowcap top bar */}
+            <div className="h-4 w-full bg-gradient-to-b from-white via-sky-50 to-sky-100/80 rounded-b-[50%] opacity-95" />
+            <div className="p-6 md:p-7 flex-1 flex flex-col justify-between text-center">
+              <div>
+                <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-white/15 border border-white/30 text-white shadow-inner">
+                  <Tv className="h-8 w-8" />
+                </div>
+                <h2 className="font-display text-3xl font-extrabold text-white tracking-wide drop-shadow">
+                  HOST GAME
+                </h2>
+                <p className="mt-2 text-sm text-red-100/90 leading-relaxed">
+                  Launch the display-only TV info screen with QR code, seating circle, gift tracker, and Santa voice announcer!
+                </p>
               </div>
-              <h2 className="font-display text-2xl font-extrabold text-white">Host on TV / Laptop</h2>
-              <p className="mt-2 text-sm text-amber-100/75 leading-relaxed">
-                Launch the live seating circle, QR code join screen, Santa voice announcer, 7-second power-up countdowns, and crowd-voting galleries.
-              </p>
-            </div>
 
-            <button
-              onClick={handleCreateRoom}
-              disabled={creating}
-              className="mt-7 w-full rounded-2xl bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-500 px-6 py-4 text-lg font-extrabold text-[#1a1103] shadow-[0_0_25px_rgba(251,191,36,0.4)] hover:brightness-105 active:scale-[0.98] transition"
-            >
-              {creating ? 'Creating Holiday Room...' : '🎄 Host New Party Room'}
-            </button>
-          </div>
-
-          {/* Join Phone Card */}
-          <div className="glass-card rounded-3xl p-7 flex flex-col justify-between border-emerald-400/30">
-            <div>
-              <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-700 text-white shadow-lg mb-4">
-                <Smartphone className="h-7 w-7" />
-              </div>
-              <h2 className="font-display text-2xl font-extrabold text-white">Join on Your Phone</h2>
-              <p className="mt-2 text-sm text-amber-100/75 leading-relaxed">
-                Enter the 4-digit room code from the TV screen to tag your mystery gift, receive secret peeks, play bonus cards, and duel!
-              </p>
-            </div>
-
-            <form onSubmit={handleJoinSubmit} className="mt-7 space-y-3">
-              <input
-                type="text"
-                inputMode="numeric"
-                maxLength={6}
-                placeholder="4-DIGIT CODE (e.g. 4829)"
-                value={joinCode}
-                onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
-                className="w-full rounded-2xl border border-amber-300/35 bg-[#061410] px-4 py-3.5 text-center text-2xl font-extrabold tracking-[0.35em] text-amber-200 placeholder:text-amber-100/25 placeholder:text-sm placeholder:tracking-normal focus:border-amber-400 focus:outline-none"
-              />
               <button
-                type="submit"
-                disabled={joinCode.trim().length < 4}
-                className="w-full rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 px-6 py-4 text-lg font-extrabold text-emerald-950 shadow-lg hover:brightness-110 active:scale-[0.98] transition disabled:opacity-40"
+                onClick={handleCreateRoom}
+                disabled={creating}
+                className="mt-6 w-full rounded-2xl bg-gradient-to-b from-amber-300 to-amber-500 px-6 py-4 text-lg font-extrabold text-red-950 shadow-[0_6px_0_#92400e] hover:brightness-105 active:translate-y-0.5 transition"
               >
-                🎁 Join Room
+                {creating ? 'Opening TV Screen...' : '📺 Launch Host TV Screen'}
               </button>
-            </form>
-          </div>
-        </div>
-
-        {/* Mini-Game Arcade & Practice Mode Banner Card */}
-        <div className="mt-6 glass-card rounded-3xl p-6 md:p-7 border-violet-400/35 flex flex-col md:flex-row items-center justify-between gap-6">
-          <div className="flex items-start gap-4 text-left">
-            <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-violet-500 to-fuchsia-700 text-white shadow-lg">
-              <Gamepad2 className="h-7 w-7" />
             </div>
-            <div>
-              <div className="text-[11px] font-extrabold uppercase tracking-widest text-violet-300">
-                Practice &amp; Free-Play Mode
+          </div>
+
+          {/* JOIN GAME — Snow-Capped Evergreen Card */}
+          <div className="relative rounded-3xl overflow-hidden border-2 border-emerald-300/50 bg-gradient-to-b from-emerald-600 via-emerald-700 to-emerald-950 shadow-[0_22px_50px_rgba(0,0,0,0.55)] flex flex-col justify-between">
+            {/* Snowcap top bar */}
+            <div className="h-4 w-full bg-gradient-to-b from-white via-sky-50 to-sky-100/80 rounded-b-[50%] opacity-95" />
+            <div className="p-6 md:p-7 flex-1 flex flex-col justify-between text-center">
+              <div>
+                <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-white/15 border border-white/30 text-white shadow-inner">
+                  <Smartphone className="h-8 w-8" />
+                </div>
+                <h2 className="font-display text-3xl font-extrabold text-white tracking-wide drop-shadow">
+                  JOIN GAME
+                </h2>
+                <p className="mt-2 text-sm text-emerald-100/90 leading-relaxed">
+                  Enter the 4-digit room code from the TV to control the party, secretly peek at gifts, and play mini-games!
+                </p>
               </div>
-              <h2 className="font-display text-2xl font-extrabold text-white">
-                Mini-Game Arcade (All 19 Games)
-              </h2>
-              <p className="mt-1 text-sm text-amber-100/75 max-w-xl">
-                Jump straight into any of the 10 Arcade, 5 Social, or 4 Group Brawl mini-games to test, practice solo against AI bots, or battle friends with a room code!
-              </p>
-            </div>
-          </div>
 
-          <div className="flex flex-col sm:flex-row md:flex-col gap-2.5 w-full md:w-64 shrink-0">
-            <button
-              disabled={creating}
-              onClick={() => handleOpenArcade('solo')}
-              className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-violet-500 to-fuchsia-500 px-5 py-3.5 text-sm font-extrabold text-white shadow-lg hover:brightness-110 active:scale-95 transition"
-            >
-              <Bot className="h-4 w-4" /> Solo Practice vs Bots
-            </button>
-            <button
-              disabled={creating}
-              onClick={() => handleOpenArcade('friends')}
-              className="w-full inline-flex items-center justify-center gap-2 rounded-2xl border border-violet-300/40 bg-violet-500/15 hover:bg-violet-500/30 px-5 py-3 text-sm font-extrabold text-violet-100 active:scale-95 transition"
-            >
-              <Users className="h-4 w-4" /> Play Mini-Games w/ Friends
-            </button>
+              <form onSubmit={handleJoinSubmit} className="mt-5 space-y-2.5">
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={6}
+                  placeholder="4-DIGIT CODE (e.g. 4829)"
+                  value={joinCode}
+                  onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
+                  className="w-full rounded-2xl border-2 border-emerald-200/50 bg-[#06241b] px-4 py-3 text-center text-2xl font-extrabold tracking-[0.35em] text-amber-200 placeholder:text-emerald-200/40 placeholder:text-sm placeholder:tracking-normal focus:border-amber-300 focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={joinCode.trim().length < 4}
+                  className="w-full rounded-2xl bg-gradient-to-b from-white to-emerald-100 px-6 py-3.5 text-lg font-extrabold text-emerald-950 shadow-[0_5px_0_#064e3b] hover:brightness-105 active:translate-y-0.5 transition disabled:opacity-45"
+                >
+                  🎁 Join Room
+                </button>
+              </form>
+            </div>
           </div>
         </div>
 
-        {/* Feature Pills */}
-        <div className="mt-8 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs text-amber-100/75">
-          <div className="flex items-center gap-2.5 rounded-2xl bg-white/5 border border-white/10 px-4 py-3">
-            <Gift className="h-4 w-4 text-amber-300 shrink-0" />
-            <span>Secret gift peeks &amp; live seat-tracked mystery clues</span>
+        {/* Centered Candy-Cane Rimmed Big Red "PLAY MINI GAMES" Button */}
+        <div className="mt-8 flex flex-col items-center">
+          <div className="candy-cane-ring rounded-full p-2.5 shadow-[0_18px_40px_rgba(0,0,0,0.6)]">
+            <button
+              onClick={() => {
+                sfx.pop();
+                setShowMiniGamePicker((v) => !v);
+              }}
+              className="rounded-full bg-gradient-to-b from-red-500 via-red-600 to-red-800 border-4 border-red-300/70 px-10 sm:px-14 py-5 text-center shadow-[inset_0_4px_12px_rgba(255,255,255,0.45),0_8px_0_#7f1d1d] hover:brightness-110 active:translate-y-1 transition"
+            >
+              <div className="flex items-center justify-center gap-2.5 font-display text-2xl sm:text-3xl font-extrabold text-white tracking-wide drop-shadow">
+                <Gamepad2 className="h-7 w-7 text-amber-200" />
+                PLAY MINI GAMES
+              </div>
+              <div className="text-[11px] font-extrabold uppercase tracking-[0.2em] text-amber-200 mt-0.5">
+                Practice All 19 Games · Solo vs Bots or Friends
+              </div>
+            </button>
           </div>
-          <div className="flex items-center gap-2.5 rounded-2xl bg-white/5 border border-white/10 px-4 py-3">
-            <Gamepad2 className="h-4 w-4 text-emerald-300 shrink-0" />
-            <span>10 Arcade + 5 Social Crowd + 4 Group Brawl games</span>
-          </div>
-          <div className="flex items-center gap-2.5 rounded-2xl bg-white/5 border border-white/10 px-4 py-3">
-            <Users className="h-4 w-4 text-rose-300 shrink-0" />
-            <span>Built-in Demo Bot Mode + Santa Voice TV Announcer</span>
-          </div>
+
+          {showMiniGamePicker && (
+            <motion.div
+              initial={{ opacity: 0, y: -8 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="mt-4 flex flex-wrap items-center justify-center gap-3"
+            >
+              <button
+                disabled={creating}
+                onClick={() => handleOpenArcade('solo')}
+                className="inline-flex items-center gap-2 rounded-2xl bg-gradient-to-r from-amber-400 to-yellow-500 px-6 py-3.5 text-sm font-extrabold text-amber-950 shadow-xl hover:brightness-105 active:scale-95 transition"
+              >
+                <Bot className="h-4 w-4" /> Solo Practice vs Bots (Instant)
+              </button>
+              <button
+                disabled={creating}
+                onClick={() => handleOpenArcade('friends')}
+                className="inline-flex items-center gap-2 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 px-6 py-3.5 text-sm font-extrabold text-emerald-950 shadow-xl hover:brightness-105 active:scale-95 transition"
+              >
+                <Users className="h-4 w-4" /> Play Mini-Games with Friends (Room Code)
+              </button>
+            </motion.div>
+          )}
+        </div>
+
+        {/* Cozy Wooden North Pole Signposts */}
+        <div className="mt-8 flex flex-wrap items-center justify-center gap-3 text-xs font-extrabold uppercase tracking-wider text-amber-100">
+          <div className="wood-sign rounded-xl px-4 py-2">🎁 Good Gifts · Weird Gifts · Great Company</div>
+          <div className="wood-sign rounded-xl px-4 py-2">🎄 Gifts · Games · Laughs · Repeat</div>
         </div>
       </motion.div>
     </div>

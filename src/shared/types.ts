@@ -252,10 +252,22 @@ export interface SantaSpeech {
   timestamp: number;
 }
 
+export interface ContinueGate {
+  prompt: string;
+  buttonLabel: string;
+  readyPlayerIds: string[];
+  neededCount: number;
+  totalHumans: number;
+  autoAdvanceAt: number;
+  durationSec: number;
+}
+
 export interface RoomState {
   roomCode: string;
   practiceMode?: boolean;
   phase: GamePhase;
+  vipPlayerId: string | null;
+  continueGate: ContinueGate | null;
   totalRounds: number;
   currentRound: number;
   roundType: RoundType;
@@ -338,6 +350,9 @@ export type ClientMessage =
   | { type: 'practice-init'; name: string; avatar: string; botCount: number }
   | { type: 'practice-launch'; gameId: MiniGameId; saboteurEffect?: SaboteurEffect | null }
   | { type: 'practice-return-lobby' }
+  // Phone-driven Continue consensus & TV display-only resets
+  | { type: 'vote-continue' }
+  | { type: 'restart-lobby' }
   | { type: 'restart-game' };
 
 // Server -> Client WebSocket messages
