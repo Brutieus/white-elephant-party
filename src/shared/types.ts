@@ -260,6 +260,13 @@ export interface ContinueGate {
   totalHumans: number;
   autoAdvanceAt: number;
   durationSec: number;
+  pausedRemainingMs?: number;
+}
+
+export interface PauseState {
+  playerId: string;
+  playerName: string;
+  pausedAt: number;
 }
 
 export interface RoomState {
@@ -268,6 +275,7 @@ export interface RoomState {
   phase: GamePhase;
   vipPlayerId: string | null;
   continueGate: ContinueGate | null;
+  pausedBy: PauseState | null;
   totalRounds: number;
   currentRound: number;
   roundType: RoundType;
@@ -350,8 +358,9 @@ export type ClientMessage =
   | { type: 'practice-init'; name: string; avatar: string; botCount: number }
   | { type: 'practice-launch'; gameId: MiniGameId; saboteurEffect?: SaboteurEffect | null }
   | { type: 'practice-return-lobby' }
-  // Phone-driven Continue consensus & TV display-only resets
+  // Phone-driven Continue consensus, Pause & TV display-only resets
   | { type: 'vote-continue' }
+  | { type: 'toggle-pause' }
   | { type: 'restart-lobby' }
   | { type: 'restart-game' };
 

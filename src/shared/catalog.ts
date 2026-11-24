@@ -273,7 +273,7 @@ export const CHAOS_META: Record<ChaosEventId, { name: string; emoji: string; blu
     blurb: 'Swap gifts with the person sitting directly across the circle from you!',
   },
   'demographic-pivot': {
-    name: 'Demographic Pivot',
+    name: 'Unique Gift Swap',
     emoji: '🪩',
     blurb: 'Matching guests stand up and trade gifts with each other!',
   },

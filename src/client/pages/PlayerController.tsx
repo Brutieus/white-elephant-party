@@ -15,6 +15,7 @@ import {
   Crown,
   Bot,
   Play,
+  Pause,
   Sparkles,
 } from 'lucide-react';
 import type { ClientMessage, PeekReveal, RoomState, ServerMessage } from '../../shared/types';
@@ -29,6 +30,7 @@ import { PeekModal } from '../components/PeekModal';
 import { WinnerRewardModal } from '../components/WinnerRewardModal';
 import { ContinueGateBanner } from '../components/ContinueGateBanner';
 import { AVATAR_3D_LIST, PlayerAvatar } from '../components/PlayerAvatar';
+import { SeatingCircle } from '../components/SeatingCircle';
 import { MiniGameController } from '../minigames/MiniGameController';
 
 interface PlayerControllerProps {
@@ -285,6 +287,23 @@ export function PlayerController({ initialRoomCode, onExit }: PlayerControllerPr
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
+          {state.phase !== 'lobby' && state.phase !== 'big-reveal' && (
+            <button
+              onClick={() => {
+                sfx.pop();
+                send({ type: 'toggle-pause' });
+              }}
+              title={state.pausedBy ? 'Resume Game' : 'Pause Game'}
+              className={`rounded-lg border px-2 py-1 text-[10px] font-extrabold inline-flex items-center gap-1 ${
+                state.pausedBy
+                  ? 'bg-amber-400 border-amber-200 text-amber-950'
+                  : 'bg-white/10 border-white/20 text-amber-100'
+              }`}
+            >
+              {state.pausedBy ? <Play className="h-3 w-3 fill-current" /> : <Pause className="h-3 w-3" />}
+              {state.pausedBy ? 'Resume' : 'Pause'}
+            </button>
+          )}
           {wakeLocked && (
             <span title="Screen Wake Lock Active" className="rounded-lg bg-amber-400/15 p-1.5 text-amber-300">
               <Sun className="h-3.5 w-3.5" />
@@ -302,6 +321,24 @@ export function PlayerController({ initialRoomCode, onExit }: PlayerControllerPr
           )}
         </div>
       </header>
+
+      {/* GLOBAL PAUSED BANNER */}
+      {state.pausedBy && (
+        <div className="mb-3 rounded-2xl bg-amber-400/25 border-2 border-amber-300 px-4 py-2.5 flex items-center justify-between gap-2 shadow-lg">
+          <div className="text-xs font-extrabold text-amber-100">
+            ⏸ Game Paused by <span className="text-white">{state.pausedBy.playerName}</span>
+          </div>
+          <button
+            onClick={() => {
+              sfx.pop();
+              send({ type: 'toggle-pause' });
+            }}
+            className="rounded-xl bg-amber-400 px-3 py-1.5 text-xs font-extrabold text-amber-950 shrink-0"
+          >
+            ▶️ Resume
+          </button>
+        </div>
+      )}
 
       {/* IN-GAME ERROR TOAST */}
       {errorMsg && (
@@ -331,33 +368,49 @@ export function PlayerController({ initialRoomCode, onExit }: PlayerControllerPr
 
       {/* MAIN CONTEXTUAL CONTROLLER AREA */}
       <main className="flex-1 space-y-4">
-        {/* PHONE CONTINUE CONSENSUS BUTTON (2/3 of players or auto-countdown advances!) */}
+        {/* PHONE CONTINUE CONSENSUS BUTTON (2/3 of players or 60s countdown advances!) */}
         {state.continueGate && (
           <ContinueGateBanner
             state={state}
             role="player"
             myPlayerId={myPlayerId}
             onVoteContinue={() => send({ type: 'vote-continue' })}
+            onTogglePause={() => send({ type: 'toggle-pause' })}
           />
         )}
 
-        {/* LOBBY: ARCADE WAITING OR TAP WHO IS SITTING TO YOUR LEFT + VIP CAPTAIN CONTROLS */}
+        {/* LOBBY: ARCADE WAITING OR LIVE CIRCLE + TAP WHO IS TO YOUR LEFT + VIP CONTROLS */}
         {state.phase === 'lobby' && (
           <div className="space-y-4">
-            <div className="glass-card rounded-3xl p-5 space-y-4">
+            <div className="glass-card rounded-3xl p-4 space-y-3">
               <div className="text-center">
-                <div className="text-3xl mb-1">{state.practiceMode ? '🎮' : '🪑'}</div>
                 <h2 className="font-display text-2xl font-extrabold text-white">
-                  {state.practiceMode ? `Mini-Game Arcade ${state.roomCode}` : `You’re in Room ${state.roomCode}!`}
+                  {state.practiceMode ? `Mini-Game Arcade ${state.roomCode}` : `Room ${state.roomCode} Circle`}
                 </h2>
-                <p className="text-xs text-amber-100/75 mt-1">
+                <p className="text-xs text-amber-100/75 mt-0.5">
                   {state.practiceMode
                     ? 'Connected! Waiting for the Arcade Host to pick the next mini-game...'
                     : state.seatingLocked
                       ? 'Seating is locked! Ready to start the party.'
-                      : 'Help lock in the real-world seating circle: tap the person sitting immediately to your LEFT!'}
+                      : 'Tap the person sitting immediately to your LEFT on the circle!'}
                 </p>
               </div>
+
+              {!state.practiceMode && state.seatOrder.length > 0 && (
+                <SeatingCircle
+                  state={state}
+                  phone
+                  myPlayerId={myPlayerId}
+                  highlightIds={leftId ? [leftId] : []}
+                  disabledIds={state.seatingLocked ? state.seatOrder : [myPlayerId]}
+                  onSeatClick={(pid) => {
+                    if (state.seatingLocked || pid === myPlayerId) return;
+                    sfx.pop();
+                    send({ type: 'set-left-neighbor', leftPlayerId: pid });
+                  }}
+                  centerLabel={state.seatingLocked ? 'Seating Locked 🔒' : 'Tap Your Left Neighbor'}
+                />
+              )}
 
               {!state.practiceMode && !state.seatingLocked && state.seatOrder.length > 1 && (
                 <div className="grid grid-cols-2 gap-2">
@@ -513,19 +566,20 @@ export function PlayerController({ initialRoomCode, onExit }: PlayerControllerPr
             <p className="text-xs text-amber-100/80">
               {state.phase === 'bonus-deal' && myCard
                 ? `Secretly dealt: ${myCard.emoji} ${myCard.name} — ${myCard.shortDesc}`
-                : 'Watch the Host TV! Your phone will ping when it’s your turn, a chaos event hits, or a duel begins.'}
+                : 'Here’s the live gift circle! Tap Continue above when ready for the next turn.'}
             </p>
-            <div className="pt-2 grid grid-cols-2 gap-2 text-xs">
-              <div className="rounded-xl bg-white/5 border border-white/10 p-2.5">
-                <div className="text-amber-200/60">Left Neighbor</div>
-                <div className="font-bold text-white mt-0.5">
-                  {leftId ? `${state.players[leftId]?.avatar} ${state.players[leftId]?.name}` : '—'}
+            <SeatingCircle state={state} phone myPlayerId={myPlayerId} />
+            <div className="pt-1 grid grid-cols-2 gap-2 text-xs">
+              <div className="rounded-xl bg-white/5 border border-white/10 p-2">
+                <div className="text-[10px] text-amber-200/60">Left Neighbor</div>
+                <div className="font-bold text-white mt-0.5 truncate">
+                  {leftId ? state.players[leftId]?.name : '—'}
                 </div>
               </div>
-              <div className="rounded-xl bg-white/5 border border-white/10 p-2.5">
-                <div className="text-amber-200/60">Right Neighbor</div>
-                <div className="font-bold text-white mt-0.5">
-                  {rightId ? `${state.players[rightId]?.avatar} ${state.players[rightId]?.name}` : '—'}
+              <div className="rounded-xl bg-white/5 border border-white/10 p-2">
+                <div className="text-[10px] text-amber-200/60">Right Neighbor</div>
+                <div className="font-bold text-white mt-0.5 truncate">
+                  {rightId ? state.players[rightId]?.name : '—'}
                 </div>
               </div>
             </div>
@@ -544,21 +598,33 @@ export function PlayerController({ initialRoomCode, onExit }: PlayerControllerPr
           />
         )}
 
-        {/* 1v1 CHALLENGE TARGET SELECT */}
+        {/* 1v1 CHALLENGE TARGET SELECT (Interactive Party Circle + Quick Buttons!) */}
         {state.phase === 'challenge-select' && (
-          <div className="glass-card rounded-3xl p-5 text-center space-y-4">
+          <div className="glass-card rounded-3xl p-4 text-center space-y-3">
             {state.activePlayerId === myPlayerId ? (
               <>
                 <div className="inline-flex items-center gap-1.5 rounded-full bg-amber-400/20 px-3 py-1 text-xs font-extrabold uppercase text-amber-300">
                   <Swords className="h-3.5 w-3.5" /> Your 1v1 Steal Challenge!
                 </div>
                 <h2 className="font-display text-2xl font-extrabold text-white">
-                  Choose Your Opponent
+                  Tap an Opponent on the Circle
                 </h2>
-                <p className="text-xs text-amber-100/75">
-                  Select any unlocked player in the circle to battle for their gift!
-                </p>
-                <div className="grid grid-cols-1 gap-2">
+                <SeatingCircle
+                  state={state}
+                  phone
+                  myPlayerId={myPlayerId}
+                  disabledIds={[
+                    myPlayerId,
+                    ...state.seatOrder.filter((id) => isPlayerLocked(state.players[id])),
+                  ]}
+                  onSeatClick={(pid) => {
+                    if (pid === myPlayerId || isPlayerLocked(state.players[pid])) return;
+                    sfx.pop();
+                    send({ type: 'select-challenge-target', targetId: pid });
+                  }}
+                  centerLabel="Tap Rival to Duel ⚔️"
+                />
+                <div className="grid grid-cols-1 gap-1.5">
                   {state.seatOrder
                     .filter((id) => id !== myPlayerId)
                     .map((pid) => {
@@ -573,14 +639,14 @@ export function PlayerController({ initialRoomCode, onExit }: PlayerControllerPr
                             sfx.pop();
                             send({ type: 'select-challenge-target', targetId: pid });
                           }}
-                          className={`flex items-center justify-between rounded-2xl border px-4 py-3 text-left font-bold transition ${
+                          className={`flex items-center justify-between rounded-2xl border px-3.5 py-2.5 text-left text-sm font-bold transition ${
                             locked
                               ? 'border-white/10 bg-white/5 opacity-45 cursor-not-allowed'
                               : 'border-amber-300/40 bg-amber-400/15 hover:bg-amber-400/30 text-white'
                           }`}
                         >
                           <span className="inline-flex items-center gap-2">
-                            <PlayerAvatar avatar={p.avatar} size="sm" />
+                            <PlayerAvatar avatar={p.avatar} size="xs" />
                             <span>{p.name}</span>
                           </span>
                           <span className="text-xs text-amber-200">
@@ -593,11 +659,17 @@ export function PlayerController({ initialRoomCode, onExit }: PlayerControllerPr
               </>
             ) : (
               <>
-                <div className="text-4xl">⚔️</div>
                 <h2 className="font-display text-xl font-extrabold text-white">
-                  {state.players[state.activePlayerId || '']?.name} is choosing a rival...
+                  ⚔️ {state.players[state.activePlayerId || '']?.name} is choosing a rival...
                 </h2>
                 <p className="text-xs text-amber-100/70">Hold onto your gift — you might be next!</p>
+                <SeatingCircle
+                  state={state}
+                  phone
+                  myPlayerId={myPlayerId}
+                  highlightIds={state.activePlayerId ? [state.activePlayerId] : []}
+                  centerLabel="Picking Rival..."
+                />
               </>
             )}
           </div>

@@ -3,6 +3,7 @@ import { Eye, EyeOff, Gift, Sparkles, X } from 'lucide-react';
 import type { PeekReveal, RoomState } from '../../shared/types';
 import { getNeighbors } from '../../shared/logic';
 import { PlayerAvatar } from './PlayerAvatar';
+import { SeatingCircle } from './SeatingCircle';
 
 interface PeekModalProps {
   state: RoomState;
@@ -110,27 +111,18 @@ export function PeekModal({ state, myPlayerId, mode, reveal, onSelectPeek, onClo
                 </div>
               </div>
             ) : mode === 'peeker-card' ? (
-              <div className="text-center">
-                <div className="text-3xl mb-1">👁️</div>
-                <h3 className="font-display text-2xl font-extrabold text-amber-200">The Peeker Bonus Card</h3>
-                <p className="text-xs text-amber-100/75 mt-1">
-                  Choose ANY player in the circle to secretly peek at their wrapped gift!
+              <div className="text-center space-y-3">
+                <h3 className="font-display text-2xl font-extrabold text-amber-200">👁️ The Peeker Card</h3>
+                <p className="text-xs text-amber-100/75">
+                  Tap ANY player on the circle to secretly peek at their wrapped gift!
                 </p>
-                <div className="mt-4 grid grid-cols-2 gap-2 max-h-64 overflow-y-auto">
-                  {state.seatOrder.map((pid) => {
-                    const p = state.players[pid];
-                    return (
-                      <button
-                        key={pid}
-                        onClick={() => onSelectPeek('any', pid)}
-                        className="flex items-center gap-2 rounded-xl border border-amber-300/35 bg-amber-400/10 hover:bg-amber-400/25 px-3 py-2.5 text-sm font-bold text-white"
-                      >
-                        <PlayerAvatar avatar={p.avatar} size="xs" />
-                        <span className="truncate">{p.name}</span>
-                      </button>
-                    );
-                  })}
-                </div>
+                <SeatingCircle
+                  state={state}
+                  phone
+                  myPlayerId={myPlayerId}
+                  onSeatClick={(pid) => onSelectPeek('any', pid)}
+                  centerLabel="Tap Gift to Peek 👁️"
+                />
               </div>
             ) : null}
           </motion.div>

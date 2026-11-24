@@ -86,18 +86,25 @@ export function HostScreen({ roomCode, onExit }: HostScreenProps) {
     };
   }, [roomCode]);
 
-  // Continue Gate Countdown Ticker
+  // Continue Gate Countdown Ticker (Pause-Aware!)
   useEffect(() => {
     const gate = state?.continueGate;
     if (!gate) {
       setGateSecsLeft(0);
       return;
     }
-    const tick = () => setGateSecsLeft(Math.max(0, Math.ceil((gate.autoAdvanceAt - Date.now()) / 1000)));
+    const tick = () => {
+      if (state?.pausedBy) {
+        const rem = gate.pausedRemainingMs ?? Math.max(0, gate.autoAdvanceAt - Date.now());
+        setGateSecsLeft(Math.max(0, Math.ceil(rem / 1000)));
+      } else {
+        setGateSecsLeft(Math.max(0, Math.ceil((gate.autoAdvanceAt - Date.now()) / 1000)));
+      }
+    };
     tick();
     const id = setInterval(tick, 200);
     return () => clearInterval(id);
-  }, [state?.continueGate?.autoAdvanceAt]);
+  }, [state?.continueGate?.autoAdvanceAt, state?.continueGate?.pausedRemainingMs, state?.pausedBy]);
 
   // Hot Potato Auto-Jump bar & Bomb Sound on Host TV
   useEffect(() => {
@@ -521,6 +528,34 @@ export function HostScreen({ roomCode, onExit }: HostScreenProps) {
           {/* Dynamic Floating Broadcast Overlays (0px layout shift!) */}
           <AnimatePresence mode="wait">{renderDynamicStageOverlay()}</AnimatePresence>
 
+          {/* Bold Floating PAUSED BY Banner on Host TV */}
+          <AnimatePresence>
+            {state.pausedBy && (
+              <motion.div
+                initial={{ opacity: 0, scale: 0.9 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.9 }}
+                className="pointer-events-none absolute inset-0 z-40 flex items-center justify-center bg-black/55 backdrop-blur-[2px]"
+              >
+                <div className="glass-card rounded-3xl px-8 py-6 border-2 border-amber-300 gold-glow text-center space-y-2">
+                  <div className="text-4xl">⏸️</div>
+                  <div className="font-display text-3xl font-extrabold text-amber-200">
+                    GAME PAUSED
+                  </div>
+                  <div className="flex items-center justify-center gap-2 text-base font-extrabold text-white">
+                    {state.players[state.pausedBy.playerId] && (
+                      <PlayerAvatar avatar={state.players[state.pausedBy.playerId].avatar} size="sm" />
+                    )}
+                    <span>Paused by {state.pausedBy.playerName}</span>
+                  </div>
+                  <div className="text-xs text-amber-100/80">
+                    Tap <strong>Resume</strong> on any phone to continue!
+                  </div>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+
           {/* Live Mini-Game Arena Overlay (fits cleanly inside stage!) */}
           {state.phase === 'minigame' && (
             <div className="absolute inset-0 z-30 p-3 flex items-center justify-center overflow-y-auto">
@@ -750,9 +785,11 @@ export function HostScreen({ roomCode, onExit }: HostScreenProps) {
           <div className="shrink-0 flex items-center gap-3 rounded-xl bg-black/35 border border-emerald-400/45 px-3.5 py-1.5">
             <div className="text-right">
               <div className="text-[11px] font-extrabold text-emerald-200 leading-tight">
-                {gate.totalHumans > 0
-                  ? `${gate.readyPlayerIds.length}/${gate.neededCount} Phones Ready (⅔)`
-                  : 'Auto-Advancing'}
+                {state.pausedBy
+                  ? `⏸ Paused by ${state.pausedBy.playerName}`
+                  : gate.totalHumans > 0
+                    ? `${gate.readyPlayerIds.length}/${gate.neededCount} Phones Ready (⅔)`
+                    : 'Auto-Advancing'}
               </div>
               <div className="h-1.5 w-28 rounded-full bg-white/15 overflow-hidden mt-1">
                 <div
@@ -762,7 +799,7 @@ export function HostScreen({ roomCode, onExit }: HostScreenProps) {
               </div>
             </div>
             <div className="inline-flex items-center gap-1 rounded-lg bg-amber-400/20 border border-amber-300/50 px-2.5 py-1 text-xs font-extrabold text-amber-200 tabular-nums">
-              <Timer className="h-3.5 w-3.5" /> {gateSecsLeft}s
+              <Timer className="h-3.5 w-3.5" /> {state.pausedBy ? `PAUSED` : `${gateSecsLeft}s`}
             </div>
           </div>
         )}
