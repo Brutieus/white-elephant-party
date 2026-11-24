@@ -756,11 +756,13 @@ export class GameRoom extends DurableObject {
         if (st.chaos.applied) return;
         const target = st.players[msg.targetId];
         if (!target) return;
-        target.padlockRoundsLeft = 2;
+        const lockRounds = st.roundType === 'shuffle' ? 1 : 2;
+        target.padlockRoundsLeft = lockRounds;
         st.chaos.padlockTargetId = target.id;
         st.chaos.applied = true;
-        this.logEvent(`🔒 ${target.name}'s seat is PADLOCKED for the next 2 rounds!`);
-        this.saySanta(`Clang! ${target.name}'s gift is padlocked tight for two full rounds! Nobody can touch it!`, 'dramatic');
+        const durLabel = lockRounds === 1 ? 'the rest of this round' : 'the next 2 rounds';
+        this.logEvent(`🔒 ${target.name}'s seat is PADLOCKED for ${durLabel}!`);
+        this.saySanta(`Clang! ${target.name}'s gift is padlocked tight for ${durLabel}! Nobody can touch it!`, 'dramatic');
         this.startContinueGate(
           `${target.name}'s gift is Padlocked! Tap Continue when ready.`,
           'Continue →',
@@ -1435,23 +1437,25 @@ export class GameRoom extends DurableObject {
       this.saySanta(`Hot Potato! ${actor.name} has the holiday bomb! Pass it fast before it blows!`, 'urgent');
       this.startHotPotatoLoop();
     } else if (eventId === 'padlock') {
+      const lockRounds = st.roundType === 'shuffle' ? 1 : 2;
+      const durLabel = lockRounds === 1 ? 'the rest of this round' : 'the next 2 rounds';
       st.chaos = {
         eventId,
         triggeredById,
         title: `${meta.emoji} ${meta.name}`,
-        description: `${actor.name} chooses ANY seat in the circle to PADLOCK for the next 2 rounds!`,
+        description: `${actor.name} chooses ANY seat in the circle to PADLOCK for ${durLabel}!`,
         padlockTargetId: null,
         applied: false,
       };
-      this.saySanta(`Padlock power! ${actor.name}, pick any gift in the circle to lock down for two whole rounds!`, 'dramatic');
+      this.saySanta(`Padlock power! ${actor.name}, pick any gift in the circle to lock down for ${durLabel}!`, 'dramatic');
       if (actor.isBot) {
         this.botTimer = setTimeout(() => {
           if (st.phase === 'chaos' && st.chaos?.eventId === 'padlock' && !st.chaos.applied) {
             const target = pickRandom(st.seatOrder);
-            st.players[target].padlockRoundsLeft = 2;
+            st.players[target].padlockRoundsLeft = lockRounds;
             st.chaos.padlockTargetId = target;
             st.chaos.applied = true;
-            this.logEvent(`🔒 ${actor.name} padlocked ${st.players[target].name}'s gift for 2 rounds!`);
+            this.logEvent(`🔒 ${actor.name} padlocked ${st.players[target].name}'s gift for ${durLabel}!`);
             this.startContinueGate(
               `${st.players[target].name}'s gift is Padlocked! Tap Continue when ready.`,
               'Continue →',

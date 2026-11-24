@@ -284,7 +284,8 @@ export function HostScreen({ roomCode, onExit }: HostScreenProps) {
 
             {c.eventId === 'padlock' && c.applied && c.padlockTargetId && (
               <div className="mt-1.5 inline-flex items-center gap-1.5 rounded-full bg-amber-400/25 px-3 py-0.5 text-xs font-extrabold text-amber-200">
-                <Lock className="h-3 w-3" /> {state.players[c.padlockTargetId]?.name} Padlocked for 2 Rounds!
+                <Lock className="h-3 w-3" /> {state.players[c.padlockTargetId]?.name} Padlocked{' '}
+                {state.roundType === 'shuffle' ? 'for This Round!' : 'for 2 Rounds!'}
               </div>
             )}
           </div>

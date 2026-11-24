@@ -411,7 +411,8 @@ export function ChaosOverlay({
                   <span>{state.players[chaos.padlockTargetId]?.name} is PADLOCKED!</span>
                 </div>
                 <p className="text-xs text-amber-100/80 mt-1">
-                  Immune to steals, swaps, and passes for the next 2 rounds.
+                  Immune to steals, swaps, and passes for{' '}
+                  {state.roundType === 'shuffle' ? 'the rest of this round.' : 'the next 2 rounds.'}
                 </p>
               </div>
               {role === 'player' && myPlayerId && (
@@ -420,14 +421,15 @@ export function ChaosOverlay({
                   phone
                   myPlayerId={myPlayerId}
                   highlightIds={[chaos.padlockTargetId]}
-                  centerLabel="Locked 2 Rounds 🔒"
+                  centerLabel={state.roundType === 'shuffle' ? 'Locked This Round 🔒' : 'Locked 2 Rounds 🔒'}
                 />
               )}
             </div>
           ) : role === 'player' && myPlayerId === chaos.triggeredById ? (
             <div className="space-y-3">
               <div className="text-xs font-extrabold text-amber-200">
-                🔒 Tap ANY seat on the circle (yourself or someone else) to Padlock for 2 rounds:
+                🔒 Tap ANY seat on the circle (yourself or someone else) to Padlock for{' '}
+                {state.roundType === 'shuffle' ? 'this round' : '2 rounds'}:
               </div>
               <SeatingCircle
                 state={state}
