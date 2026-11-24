@@ -78,8 +78,10 @@ export function SeatingCircle({
 
   return (
     <div
-      className={`relative mx-auto select-none ${
-        compact ? 'h-[330px] w-[330px]' : 'h-[480px] w-[480px] xl:h-[550px] xl:w-[550px]'
+      className={`relative mx-auto select-none aspect-square ${
+        compact
+          ? 'h-[min(46dvh,320px)] w-[min(46dvh,320px)]'
+          : 'h-[min(71dvh,56vw,640px)] w-[min(71dvh,56vw,640px)]'
       }`}
     >
       {/* 3D Stylized Braided Holiday Rug + Wrapped Presents + White Elephant Plush Centerpiece */}

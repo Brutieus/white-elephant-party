@@ -14,17 +14,20 @@ import {
   Bot,
   Sparkles,
   ExternalLink,
+  Timer,
+  Trophy,
+  Lock,
+  Swords,
+  Zap,
 } from 'lucide-react';
 import type { ClientMessage, RoomState, ServerMessage } from '../../shared/types';
+import { MINI_GAMES } from '../../shared/catalog';
 import { RoomSocket } from '../lib/socket';
 import { sfx } from '../lib/sound';
 import { santaVoice } from '../lib/santa';
 import { SeatingCircle } from '../components/SeatingCircle';
-import { ChaosOverlay } from '../components/ChaosOverlay';
-import { GameAnnouncementOverlay } from '../components/BonusCardModal';
-import { WinnerRewardModal } from '../components/WinnerRewardModal';
-import { ContinueGateBanner } from '../components/ContinueGateBanner';
 import { PlayerAvatar } from '../components/PlayerAvatar';
+import { FullscreenPrompt, FullscreenToggleButton } from '../components/FullscreenPrompt';
 import { MiniGameHostView } from '../minigames/MiniGameHostView';
 
 interface HostScreenProps {
@@ -41,6 +44,8 @@ export function HostScreen({ roomCode, onExit }: HostScreenProps) {
   const [sfxEnabled, setSfxEnabled] = useState(true);
   const [santaEnabled, setSantaEnabled] = useState(true);
   const [errorToast, setErrorToast] = useState<string | null>(null);
+  const [gateSecsLeft, setGateSecsLeft] = useState(0);
+  const [bombHoldPct, setBombHoldPct] = useState(0);
 
   const socketRef = useRef<RoomSocket | null>(null);
   const prevPhaseRef = useRef<string>('');
@@ -50,7 +55,7 @@ export function HostScreen({ roomCode, onExit }: HostScreenProps) {
 
   useEffect(() => {
     QRCode.toDataURL(joinUrl, {
-      width: 260,
+      width: 240,
       margin: 2,
       color: { dark: '#071512', light: '#fdf8ef' },
     })
@@ -80,6 +85,38 @@ export function HostScreen({ roomCode, onExit }: HostScreenProps) {
       sock.close();
     };
   }, [roomCode]);
+
+  // Continue Gate Countdown Ticker
+  useEffect(() => {
+    const gate = state?.continueGate;
+    if (!gate) {
+      setGateSecsLeft(0);
+      return;
+    }
+    const tick = () => setGateSecsLeft(Math.max(0, Math.ceil((gate.autoAdvanceAt - Date.now()) / 1000)));
+    tick();
+    const id = setInterval(tick, 200);
+    return () => clearInterval(id);
+  }, [state?.continueGate?.autoAdvanceAt]);
+
+  // Hot Potato Auto-Jump bar & Bomb Sound on Host TV
+  useEffect(() => {
+    const chaos = state?.chaos;
+    if (!chaos || state?.phase !== 'chaos' || chaos.eventId !== 'hot-potato') return;
+    if (chaos.bombExploded) {
+      sfx.bombExplode();
+      return;
+    }
+    const barId = setInterval(() => {
+      const elapsed = Date.now() - (chaos.bombHoldSince || Date.now());
+      setBombHoldPct(Math.min(100, (elapsed / 2500) * 100));
+    }, 80);
+    const soundId = setInterval(() => sfx.bombTick(), 420);
+    return () => {
+      clearInterval(barId);
+      clearInterval(soundId);
+    };
+  }, [state?.phase, state?.chaos?.eventId, state?.chaos?.bombExploded, state?.chaos?.bombHoldSince]);
 
   // Santa Voice Announcer + Web Audio SFX sync
   useEffect(() => {
@@ -120,7 +157,7 @@ export function HostScreen({ roomCode, onExit }: HostScreenProps) {
 
   if (!state) {
     return (
-      <div className="min-h-[100dvh] flex items-center justify-center">
+      <div className="h-[100dvh] w-screen overflow-hidden flex items-center justify-center">
         <div className="glass-card rounded-3xl px-8 py-6 text-center">
           <div className="text-4xl mb-2 animate-bounce">🎄</div>
           <div className="font-display text-xl font-bold">Connecting TV Display to Room {roomCode}...</div>
@@ -130,11 +167,242 @@ export function HostScreen({ roomCode, onExit }: HostScreenProps) {
   }
 
   const vipPlayer = state.vipPlayerId ? state.players[state.vipPlayerId] : null;
+  const gate = state.continueGate;
+  const gatePct =
+    gate && gate.neededCount > 0 ? Math.min(100, (gate.readyPlayerIds.length / gate.neededCount) * 100) : 0;
+
+  // Dynamic Floating Stage Ribbon (NEVER pushes or resizes the Player Circle!)
+  const renderDynamicStageOverlay = () => {
+    if (state.phase === 'round-intro') {
+      return (
+        <motion.div
+          key="round-intro"
+          initial={{ opacity: 0, y: -16, scale: 0.96 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          exit={{ opacity: 0, y: -12 }}
+          className="pointer-events-none absolute top-2 inset-x-4 z-30 flex justify-center"
+        >
+          <div className="glass-card rounded-2xl px-6 py-2.5 border-2 border-amber-300/70 gold-glow flex items-center gap-3 max-w-2xl">
+            <span className="text-3xl">
+              {state.roundType === 'shuffle' ? '🔄' : state.roundType === 'middle' ? '⚔️' : '🔥'}
+            </span>
+            <div className="text-left">
+              <div className="text-[10px] font-extrabold uppercase tracking-[0.22em] text-amber-300">
+                Round {state.currentRound} of {state.totalRounds}
+              </div>
+              <div className="font-display text-xl font-extrabold text-white leading-tight">
+                {state.roundType === 'shuffle'
+                  ? 'The Shuffle — Chaos Swaps & Passes'
+                  : state.roundType === 'middle'
+                    ? 'The Steals & Secret Peeks Unlocked!'
+                    : 'Sudden Death Finale!'}
+              </div>
+            </div>
+          </div>
+        </motion.div>
+      );
+    }
+
+    if (state.phase === 'bonus-deal') {
+      return (
+        <motion.div
+          key="bonus-deal"
+          initial={{ opacity: 0, y: -16, scale: 0.95 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          exit={{ opacity: 0, y: -12 }}
+          className="pointer-events-none absolute top-2 inset-x-4 z-30 flex justify-center"
+        >
+          <div className="glass-card rounded-2xl px-6 py-2.5 border-2 border-amber-300 gold-glow flex items-center gap-3">
+            <span className="text-3xl animate-bounce">🃏</span>
+            <div>
+              <div className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-amber-300">
+                Power-Ups Unlocked
+              </div>
+              <div className="font-display text-xl font-extrabold text-white leading-tight">
+                Secret Bonus Cards Dealt to Every Phone!
+              </div>
+            </div>
+          </div>
+        </motion.div>
+      );
+    }
+
+    if (state.phase === 'chaos' && state.chaos) {
+      const c = state.chaos;
+      return (
+        <motion.div
+          key={`chaos-${c.eventId}-${c.bombExploded}`}
+          initial={{ opacity: 0, y: -16 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -12 }}
+          className="pointer-events-none absolute top-2 inset-x-4 z-30 flex flex-col items-center gap-2"
+        >
+          <div className="glass-card rounded-2xl px-5 py-2.5 border-2 border-rose-400/70 max-w-2xl text-center shadow-2xl">
+            <div className="flex items-center justify-center gap-2">
+              <span className="rounded-full bg-rose-500/30 border border-rose-300/50 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-rose-200">
+                Chaos Event
+              </span>
+              <span className="font-display text-xl font-extrabold text-amber-100">{c.title}</span>
+            </div>
+            <p className="text-xs text-amber-50/90 mt-0.5 line-clamp-2">{c.description}</p>
+
+            {/* Compact Hot Potato HUD inside the ribbon */}
+            {c.eventId === 'hot-potato' && !c.bombExploded && (
+              <div className="mt-2 flex items-center justify-center gap-3">
+                <img
+                  src="/art/bomb-3d.jpg"
+                  alt="Bomb"
+                  className="h-9 w-9 rounded-xl object-cover border border-amber-300 animate-pulse"
+                />
+                <div className="text-left">
+                  <div className="text-xs font-extrabold text-white flex items-center gap-1.5">
+                    <PlayerAvatar avatar={state.players[c.bombHolderId || '']?.avatar || '🎅'} size="xs" />
+                    <span>{state.players[c.bombHolderId || '']?.name} holds the bomb!</span>
+                  </div>
+                  <div className="h-1.5 w-44 rounded-full bg-red-950 overflow-hidden mt-1">
+                    <div
+                      className="h-full bg-gradient-to-r from-amber-300 to-red-500 transition-all duration-75"
+                      style={{ width: `${bombHoldPct}%` }}
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {c.eventId === 'hot-potato' && c.bombExploded && (
+              <div className="mt-1.5 text-xs font-extrabold text-rose-200">
+                💥 BOOM! Caught in blast: {(c.blownUpIds || []).map((id) => state.players[id]?.name).join(', ')} — follow red arrows!
+              </div>
+            )}
+
+            {c.eventId === 'padlock' && c.applied && c.padlockTargetId && (
+              <div className="mt-1.5 inline-flex items-center gap-1.5 rounded-full bg-amber-400/25 px-3 py-0.5 text-xs font-extrabold text-amber-200">
+                <Lock className="h-3 w-3" /> {state.players[c.padlockTargetId]?.name} Padlocked for 2 Rounds!
+              </div>
+            )}
+          </div>
+        </motion.div>
+      );
+    }
+
+    if (state.phase === 'challenge-select') {
+      const attacker = state.activePlayerId ? state.players[state.activePlayerId] : null;
+      return (
+        <motion.div
+          key="challenge-select"
+          initial={{ opacity: 0, y: -14 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -10 }}
+          className="pointer-events-none absolute top-2 inset-x-4 z-30 flex justify-center"
+        >
+          <div className="glass-card rounded-2xl px-5 py-2.5 border-2 border-amber-300/70 flex items-center gap-3 shadow-2xl">
+            <Swords className="h-6 w-6 text-amber-300 shrink-0" />
+            {attacker && <PlayerAvatar avatar={attacker.avatar} size="sm" />}
+            <div className="text-left">
+              <div className="font-display text-lg font-extrabold text-white leading-tight">
+                {attacker?.name} Is Picking a 1v1 Rival!
+              </div>
+              <div className="text-xs text-amber-200/80">Choosing any unlocked opponent on their phone...</div>
+            </div>
+          </div>
+        </motion.div>
+      );
+    }
+
+    if (state.phase === 'game-announce' && state.announcement) {
+      const ann = state.announcement;
+      const meta = MINI_GAMES[ann.gameId];
+      return (
+        <motion.div
+          key="game-announce"
+          initial={{ opacity: 0, scale: 0.9 }}
+          animate={{ opacity: 1, scale: 1 }}
+          exit={{ opacity: 0, scale: 0.92 }}
+          className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center p-4"
+        >
+          <div className="glass-card rounded-3xl px-7 py-5 border-2 border-amber-300 gold-glow max-w-xl w-full text-center space-y-3 bg-[#06181a]/92">
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-amber-400/20 border border-amber-300/50 px-3 py-0.5 text-[10px] font-extrabold uppercase tracking-widest text-amber-200">
+              <Zap className="h-3 w-3" />
+              {ann.mode === 'brawl' ? 'Group Brawl (Unlocked)' : '1v1 Steal Duel'} · Play Bonus Cards Now!
+            </div>
+
+            <div className="flex items-center justify-center gap-5">
+              <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-full border-4 border-amber-300 bg-red-900/80 shadow-[0_0_24px_rgba(251,191,36,0.5)]">
+                <span className="font-display text-4xl font-extrabold text-amber-100">
+                  {ann.pausedByPlayerId ? '⏸' : ann.countdownSeconds}
+                </span>
+              </div>
+              <div className="text-left">
+                <div className="flex items-center gap-2">
+                  <span className="text-3xl">{meta.emoji}</span>
+                  <h2 className="font-display text-2xl md:text-3xl font-extrabold text-white">{meta.name}</h2>
+                </div>
+                <p className="text-xs text-amber-100/85 mt-0.5">{meta.tagline}</p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap justify-center gap-2">
+              {ann.participantIds.map((pid) => {
+                const p = state.players[pid];
+                if (!p) return null;
+                return (
+                  <div
+                    key={pid}
+                    className="inline-flex items-center gap-2 rounded-full bg-emerald-950/90 border border-amber-300/40 px-3 py-1 text-xs font-extrabold text-white"
+                  >
+                    <PlayerAvatar avatar={p.avatar} size="xs" />
+                    <span>{p.name}</span>
+                  </div>
+                );
+              })}
+            </div>
+
+            {ann.historyLog.length > 0 && (
+              <div className="rounded-xl bg-rose-500/25 border border-rose-300/50 px-3 py-1.5 text-xs font-extrabold text-rose-100">
+                {ann.historyLog[ann.historyLog.length - 1]}
+              </div>
+            )}
+          </div>
+        </motion.div>
+      );
+    }
+
+    if (state.phase === 'reward' && state.reward) {
+      const r = state.reward;
+      const winner = state.players[r.winnerId];
+      return (
+        <motion.div
+          key="reward"
+          initial={{ opacity: 0, y: -16 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -12 }}
+          className="pointer-events-none absolute top-2 inset-x-4 z-30 flex justify-center"
+        >
+          <div className="glass-card rounded-2xl px-6 py-3 border-2 border-amber-300 gold-glow flex items-center gap-3.5 max-w-2xl">
+            <Trophy className="h-7 w-7 text-amber-300 shrink-0" />
+            {winner && <PlayerAvatar avatar={winner.avatar} size="sm" />}
+            <div className="text-left">
+              <div className="font-display text-lg font-extrabold text-white leading-tight">
+                {winner?.name} Wins the {r.mode === 'brawl' ? 'Group Brawl' : 'Duel'}!
+              </div>
+              <div className="text-xs text-emerald-200 font-semibold">
+                {r.resolved ? r.summary : `Choosing their gift reward on their phone...`}
+              </div>
+            </div>
+          </div>
+        </motion.div>
+      );
+    }
+
+    return null;
+  };
 
   return (
-    <div className="min-h-[100dvh] flex flex-col px-4 lg:px-6 pt-7 pb-4 max-w-[1600px] mx-auto">
-      {/* Top Festive Christmas Lights Bar */}
-      <div className="pointer-events-none fixed top-0 inset-x-0 z-20 flex justify-around px-2 py-1 border-b border-emerald-900/60 bg-gradient-to-b from-emerald-950/85 to-transparent">
+    <div className="h-[100dvh] w-screen overflow-hidden flex flex-col pt-3.5 pb-2 px-4 lg:px-5 max-w-[1920px] mx-auto">
+      <FullscreenPrompt />
+
+      {/* Top Twinkling Fairy Lights */}
+      <div className="pointer-events-none fixed top-0 inset-x-0 z-20 flex justify-around px-2 py-1 border-b border-emerald-900/50 bg-gradient-to-b from-[#04101c]/90 to-transparent">
         {Array.from({ length: 24 }).map((_, i) => {
           const color = BULB_COLORS[i % BULB_COLORS.length];
           return (
@@ -155,87 +423,76 @@ export function HostScreen({ roomCode, onExit }: HostScreenProps) {
       <AnimatePresence>
         {errorToast && (
           <motion.div
-            initial={{ opacity: 0, y: -20 }}
+            initial={{ opacity: 0, y: -16 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -20 }}
-            className="fixed top-6 left-1/2 -translate-x-1/2 z-50 rounded-2xl bg-red-600 px-5 py-3 text-sm font-extrabold text-white shadow-xl"
+            exit={{ opacity: 0, y: -16 }}
+            className="fixed top-6 left-1/2 -translate-x-1/2 z-50 rounded-2xl bg-red-600 px-5 py-2.5 text-xs font-extrabold text-white shadow-xl"
           >
             {errorToast}
           </motion.div>
         )}
       </AnimatePresence>
 
-      {/* Display-Only TV Header: ONLY Restart Lobby, Restart Game, and Audio toggles */}
-      <header className="flex flex-wrap items-center justify-between gap-3 mb-4">
-        <div className="flex items-center gap-3">
+      {/* 1. COMPACT TOP BROADCAST BAR (Fixed Height) */}
+      <header className="h-11 shrink-0 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5 min-w-0">
           <button
             onClick={onExit}
-            className="rounded-xl bg-white/5 border border-white/10 p-2 text-amber-100/80 hover:bg-white/10"
+            className="rounded-xl bg-white/10 border border-white/15 p-1.5 text-amber-100 hover:bg-white/15"
             title="Main Screen"
           >
             <Home className="h-4 w-4" />
           </button>
-          <div>
-            <div className="flex items-center gap-2.5">
-              <h1 className="font-display text-xl md:text-2xl font-extrabold text-amber-100">
-                White Elephant Gift Exchange
-              </h1>
-              <span className="rounded-lg bg-amber-400/20 border border-amber-300/40 px-2.5 py-0.5 text-sm font-extrabold tracking-widest text-amber-200">
-                ROOM {state.roomCode}
-              </span>
-              <span
-                className={`h-2.5 w-2.5 rounded-full ${connected ? 'bg-emerald-400' : 'bg-rose-500 animate-pulse'}`}
-                title={connected ? 'Live' : 'Reconnecting'}
-              />
-            </div>
-            <div className="text-xs text-amber-200/75 font-semibold">
-              {state.phase === 'lobby'
-                ? `TV Display Mode · ${state.totalRounds} Rounds · Controlled from Players’ Phones`
-                : `Round ${state.currentRound} of ${state.totalRounds} · ${
-                    state.roundType === 'shuffle'
-                      ? 'The Shuffle'
-                      : state.roundType === 'middle'
-                        ? 'Steals & Secret Peeks'
-                        : 'Sudden Death Finale'
-                  } · Turn ${state.turnInRound}/${state.turnsPerRound}`}
-            </div>
-          </div>
+          <h1 className="font-display text-lg lg:text-xl font-extrabold text-amber-100 truncate">
+            White Elephant
+          </h1>
+          <span className="rounded-lg bg-amber-400/20 border border-amber-300/50 px-2.5 py-0.5 text-xs font-extrabold tracking-widest text-amber-200 shrink-0">
+            ROOM {state.roomCode}
+          </span>
+          <span
+            className={`h-2 w-2 rounded-full shrink-0 ${connected ? 'bg-emerald-400' : 'bg-rose-500 animate-pulse'}`}
+          />
+          {state.phase !== 'lobby' && (
+            <span className="hidden sm:inline-flex items-center rounded-lg bg-white/10 border border-white/15 px-2.5 py-0.5 text-[11px] font-bold text-amber-100/90 shrink-0">
+              Round {state.currentRound}/{state.totalRounds} · Turn {state.turnInRound}/{state.turnsPerRound}
+            </span>
+          )}
         </div>
 
-        {/* Only Restart Lobby, Restart Game, and TV Audio Controls */}
-        <div className="flex items-center gap-2 flex-wrap">
+        {/* Display-Only Controls: Audio + Fullscreen + Restart Lobby + Restart Game */}
+        <div className="flex items-center gap-1.5 shrink-0">
           <button
             onClick={toggleSanta}
-            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition ${
+            className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-bold transition ${
               santaEnabled
-                ? 'bg-red-600/30 border-red-400/50 text-red-100'
+                ? 'bg-red-600/35 border-red-400/60 text-red-100'
                 : 'bg-white/5 border-white/15 text-white/50'
             }`}
           >
             {santaEnabled ? <Mic className="h-3.5 w-3.5" /> : <MicOff className="h-3.5 w-3.5" />}
-            Santa Voice
+            <span className="hidden xl:inline">Santa</span>
           </button>
           <button
             onClick={toggleSfx}
-            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition ${
+            className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-bold transition ${
               sfxEnabled
-                ? 'bg-amber-400/20 border-amber-300/40 text-amber-100'
+                ? 'bg-amber-400/20 border-amber-300/50 text-amber-100'
                 : 'bg-white/5 border-white/15 text-white/50'
             }`}
           >
             {sfxEnabled ? <Volume2 className="h-3.5 w-3.5" /> : <VolumeX className="h-3.5 w-3.5" />}
-            SFX
           </button>
+          <FullscreenToggleButton />
           <button
             onClick={() => send({ type: 'restart-lobby' })}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 border border-white/20 px-3.5 py-2 text-xs font-extrabold text-amber-100 hover:bg-white/15"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 border border-white/20 px-3 py-1.5 text-xs font-extrabold text-amber-100 hover:bg-white/15"
           >
             <RotateCcw className="h-3.5 w-3.5" /> Restart Lobby
           </button>
           {state.phase !== 'lobby' && (
             <button
               onClick={() => send({ type: 'restart-game' })}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400/20 border border-amber-300/45 px-3.5 py-2 text-xs font-extrabold text-amber-200 hover:bg-amber-400/30"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400/20 border border-amber-300/50 px-3 py-1.5 text-xs font-extrabold text-amber-200 hover:bg-amber-400/30"
             >
               <RefreshCw className="h-3.5 w-3.5" /> Restart Game
             </button>
@@ -243,269 +500,76 @@ export function HostScreen({ roomCode, onExit }: HostScreenProps) {
         </div>
       </header>
 
-      {/* Live Santa Voice Announcer Banner with 3D Pixar Santa Portrait */}
-      {state.santaSpeech && (
-        <motion.div
-          key={state.santaSpeech.id}
-          initial={{ opacity: 0, y: -8 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="mb-4 flex items-center gap-4 rounded-2xl bg-gradient-to-r from-red-950/92 via-[#231015]/92 to-emerald-950/88 border-2 border-amber-300/45 px-4 py-3 shadow-[0_14px_30px_rgba(0,0,0,0.5)]"
-        >
-          <button
-            onClick={() => santaVoice.speakNow(state.santaSpeech!.text, state.santaSpeech!.mood)}
-            title="Replay Santa Announcement"
-            className="shrink-0 rounded-full p-0.5 bg-gradient-to-b from-amber-200 to-amber-500 shadow-lg hover:scale-105 transition"
+      {/* 2. LOCKED 16:9 MAIN STAGE (Zero Vertical Overflow!) */}
+      <div className="flex-1 min-h-0 flex gap-4 py-2 overflow-hidden">
+        {/* HERO CENTER STAGE — PLAYER CIRCLE PERMANENTLY ANCHORED IN PLACE */}
+        <div className="flex-1 min-w-0 h-full relative rounded-3xl glass-card flex items-center justify-center overflow-hidden p-3">
+          {/* Permanently mounted Seating Circle (NEVER bounces or shifts!) */}
+          <div
+            className={`transition-opacity duration-300 ${
+              state.phase === 'minigame' || state.phase === 'big-reveal'
+                ? 'opacity-15 pointer-events-none scale-95'
+                : 'opacity-100'
+            }`}
           >
-            <img
-              src="/art/santa-announcer.jpg"
-              alt="Santa Claus Host"
-              className="h-14 w-14 rounded-full object-cover"
+            <SeatingCircle
+              state={state}
+              highlightIds={state.activePlayerId ? [state.activePlayerId] : []}
             />
-          </button>
-          <div className="flex-1 min-w-0">
-            <div className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-amber-300">
-              Santa Claus · Live TV Announcer
-            </div>
-            <p className="text-sm md:text-base font-semibold text-amber-50 leading-snug">
-              "{state.santaSpeech.text}"
-            </p>
           </div>
-        </motion.div>
-      )}
 
-      {/* Main Split Display Stage */}
-      <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        {/* LEFT / CENTER DISPLAY STAGE (8 cols) */}
-        <div className="lg:col-span-8 space-y-4">
-          {/* Live 2/3 Consensus + Auto-Countdown Banner (Display-Only!) */}
-          {state.continueGate && <ContinueGateBanner state={state} role="host" />}
+          {/* Dynamic Floating Broadcast Overlays (0px layout shift!) */}
+          <AnimatePresence mode="wait">{renderDynamicStageOverlay()}</AnimatePresence>
 
-          {/* LOBBY PHASE (Display-Only Info Screen — Room Captain starts from their phone!) */}
-          {state.phase === 'lobby' && (
-            <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-center">
-              {/* Join QR & Phone-Driven Setup Info */}
-              <div className="xl:col-span-5 glass-card rounded-3xl p-6 space-y-5 text-center">
-                <div className="inline-block wood-sign rounded-xl px-4 py-1 text-[11px] font-extrabold uppercase tracking-widest text-amber-200">
-                  Scan With Your Phone
-                </div>
-
-                {qrUrl && (
-                  <img
-                    src={qrUrl}
-                    alt="Scan to join White Elephant Party"
-                    className="mx-auto h-44 w-44 rounded-2xl border-4 border-amber-300/70 bg-white p-1.5 shadow-xl"
-                  />
-                )}
-
-                <div>
-                  <div className="text-xs font-extrabold uppercase tracking-widest text-amber-300">
-                    Room Code
-                  </div>
-                  <div className="font-display text-5xl font-extrabold tracking-[0.22em] text-white mt-0.5">
-                    {state.roomCode}
-                  </div>
-                  <div className="text-[11px] text-amber-100/65 break-all mt-1.5">{joinUrl}</div>
-                </div>
-
-                <div className="rounded-2xl bg-white/5 border border-white/10 p-4 text-left space-y-2 text-xs">
-                  <div className="flex items-center justify-between">
-                    <span className="text-amber-200/75 font-bold">Round Pacing</span>
-                    <span className="font-extrabold text-amber-300">
-                      {state.totalRounds} {state.totalRounds === 1 ? 'Round' : 'Rounds'} (
-                      {state.totalRounds <= 3 ? 'Quick' : state.totalRounds <= 5 ? 'Standard' : 'Marathon'})
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-amber-200/75 font-bold">Room Captain (Phone)</span>
-                    <span className="font-extrabold text-emerald-300 inline-flex items-center gap-1">
-                      <Crown className="h-3.5 w-3.5 text-amber-300" />
-                      {vipPlayer ? `${vipPlayer.avatar} ${vipPlayer.name}` : 'Waiting for 1st player...'}
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-amber-100/70 pt-1 border-t border-white/10">
-                    This TV screen is <strong>hands-free display only</strong> during gameplay. Players tap their left neighbor on their phones, and the Room Captain starts the party from their phone!
-                  </p>
-                </div>
-
-                {/* Quick Testing Controls (Lobby Scan Screen Only) */}
-                <div className="space-y-2 pt-1">
-                  <div className="flex gap-2">
-                    <button
-                      onClick={() => {
-                        sfx.pop();
-                        send({ type: 'add-bot' });
-                      }}
-                      className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/10 border border-white/15 px-3 py-2.5 text-xs font-bold text-white hover:bg-white/15"
-                    >
-                      <Bot className="h-4 w-4 text-emerald-300" /> + Add Bot
-                    </button>
-                    <button
-                      onClick={() => {
-                        const needed = Math.max(1, 6 - state.seatOrder.length);
-                        for (let i = 0; i < needed; i++) send({ type: 'add-bot' });
-                        sfx.pop();
-                      }}
-                      className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-500/20 border border-emerald-400/40 px-3 py-2.5 text-xs font-bold text-emerald-100 hover:bg-emerald-500/30"
-                    >
-                      <Sparkles className="h-4 w-4" /> Fill to 6 Bots
-                    </button>
-                  </div>
-                  <a
-                    href={joinUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-amber-400/15 border border-amber-300/35 px-3 py-2 text-xs font-bold text-amber-200 hover:bg-amber-400/25"
-                  >
-                    <ExternalLink className="h-3.5 w-3.5" /> Open Phone Controller Tab
-                  </a>
-                </div>
-              </div>
-
-              {/* Live Physical Seating Circle */}
-              <div className="xl:col-span-7 glass-card rounded-3xl p-4 flex flex-col items-center justify-center">
-                <SeatingCircle state={state} />
+          {/* Live Mini-Game Arena Overlay (fits cleanly inside stage!) */}
+          {state.phase === 'minigame' && (
+            <div className="absolute inset-0 z-30 p-3 flex items-center justify-center overflow-y-auto">
+              <div className="w-full max-w-4xl">
+                <MiniGameHostView state={state} />
               </div>
             </div>
           )}
 
-          {/* ROUND INTRO */}
-          {state.phase === 'round-intro' && (
-            <motion.div
-              initial={{ opacity: 0, scale: 0.94 }}
-              animate={{ opacity: 1, scale: 1 }}
-              className="glass-card rounded-3xl p-10 text-center space-y-4"
-            >
-              <div className="text-6xl">
-                {state.roundType === 'shuffle' ? '🔄' : state.roundType === 'middle' ? '⚔️' : '🔥'}
-              </div>
-              <div className="text-xs font-extrabold uppercase tracking-[0.25em] text-amber-300">
-                Round {state.currentRound} of {state.totalRounds}
-              </div>
-              <h2 className="font-display text-4xl md:text-5xl font-extrabold text-white">
-                {state.roundType === 'shuffle'
-                  ? 'The Shuffle'
-                  : state.roundType === 'middle'
-                    ? 'The Steals & Secret Peeks'
-                    : 'Sudden Death Finale'}
-              </h2>
-              <p className="text-amber-100/80 max-w-xl mx-auto">
-                {state.roundType === 'shuffle'
-                  ? 'Group passes, Cross-Fire swaps, Demographic Pivots, Padlocks, and Hot Potato Bombs! Gifts stay wrapped!'
-                  : state.roundType === 'middle'
-                    ? '1v1 Steal Duels & 3–4 Player Group Brawls are LIVE! Watch your phones privately for Secret Gift Peek pings!'
-                    : 'Final round before the Big Gift Reveal! Every steal, padlock, and power-up counts!'}
-              </p>
-            </motion.div>
-          )}
-
-          {/* BONUS CARD CELEBRATORY DEAL */}
-          {state.phase === 'bonus-deal' && (
-            <motion.div
-              initial={{ opacity: 0, scale: 0.92 }}
-              animate={{ opacity: 1, scale: 1 }}
-              className="glass-card rounded-3xl p-10 text-center space-y-4 border-2 border-amber-400/60 gold-glow"
-            >
-              <div className="text-6xl animate-bounce">🃏✨</div>
-              <div className="text-xs font-extrabold uppercase tracking-[0.25em] text-amber-300">
-                Strategic Power-Ups Unlocked!
-              </div>
-              <h2 className="font-display text-4xl md:text-5xl font-extrabold text-white">
-                Bonus Cards Dealt!
-              </h2>
-              <p className="text-amber-100/85 max-w-xl mx-auto text-base">
-                Check your phones! Every player has been secretly dealt <strong>one single-use Bonus Card</strong> for the entire game — Add Player, Re-Roll, Pick the Game, The Saboteur, Group Avoid, or The Peeker!
-              </p>
-            </motion.div>
-          )}
-
-          {/* TURN IDLE — LIVE CIRCLE (Auto-advances / 2/3 Phone Continue) */}
-          {state.phase === 'turn-idle' && (
-            <div className="glass-card rounded-3xl p-5 flex flex-col items-center">
-              <SeatingCircle state={state} />
-            </div>
-          )}
-
-          {/* CHAOS EVENT (Display-Only!) */}
-          {state.phase === 'chaos' && (
-            <div className="space-y-4">
-              <ChaosOverlay state={state} role="host" />
-              <div className="glass-card rounded-3xl p-3 flex justify-center">
-                <SeatingCircle state={state} compact />
-              </div>
-            </div>
-          )}
-
-          {/* 1v1 CHALLENGE TARGET SELECTION (Display-Only!) */}
-          {state.phase === 'challenge-select' && (
-            <div className="glass-card rounded-3xl p-6 text-center space-y-4">
-              <div className="text-5xl">⚔️</div>
-              <h2 className="font-display text-3xl font-extrabold text-white">
-                {state.players[state.activePlayerId || '']?.avatar}{' '}
-                {state.players[state.activePlayerId || '']?.name} Is Picking a Rival!
-              </h2>
-              <p className="text-amber-100/80 text-sm">
-                {state.players[state.activePlayerId || '']?.name} is selecting any unlocked opponent on their phone for a 1v1 Steal Mini-Game...
-              </p>
-              <SeatingCircle
-                state={state}
-                compact
-                highlightIds={state.activePlayerId ? [state.activePlayerId] : []}
-              />
-            </div>
-          )}
-
-          {/* 7-SECOND GAME ANNOUNCEMENT */}
-          {state.phase === 'game-announce' && (
-            <GameAnnouncementOverlay state={state} role="host" />
-          )}
-
-          {/* LIVE MINI-GAME ARENA (Display-Only!) */}
-          {state.phase === 'minigame' && <MiniGameHostView state={state} />}
-
-          {/* WINNER REWARD (Display-Only!) */}
-          {state.phase === 'reward' && <WinnerRewardModal state={state} role="host" />}
-
-              {/* FINAL BIG GIFT REVEAL */}
+          {/* Final Big Gift Reveal Overlay */}
           {state.phase === 'big-reveal' && (
             <motion.div
-              initial={{ opacity: 0, scale: 0.94 }}
+              initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
-              className="glass-card rounded-3xl p-8 text-center border-2 border-amber-400 gold-glow"
+              className="absolute inset-0 z-30 p-5 flex flex-col items-center justify-center bg-[#06181a]/88 backdrop-blur-md overflow-y-auto"
             >
-              <img
-                src="/art/gift-3d.jpg"
-                alt="Big Gift Reveal"
-                className="mx-auto mb-3 h-24 w-24 rounded-3xl object-cover border-2 border-amber-300 shadow-xl"
-              />
-              <h2 className="font-display text-4xl md:text-5xl font-extrabold text-amber-200">
-                The Big Gift Reveal!
-              </h2>
-              <p className="text-amber-100/85 mt-2 mb-6">
-                All gifts stay wrapped until now — tear off the paper and see what everyone ended up with!
-              </p>
+              <div className="flex items-center gap-3 mb-4">
+                <img
+                  src="/art/gift-3d.jpg"
+                  alt="Big Reveal"
+                  className="h-14 w-14 rounded-2xl object-cover border-2 border-amber-300 shadow-lg"
+                />
+                <div>
+                  <h2 className="font-display text-3xl font-extrabold text-amber-200 leading-tight">
+                    The Big Gift Reveal!
+                  </h2>
+                  <p className="text-xs text-amber-100/80">Unwrap the present in your lap right now!</p>
+                </div>
+              </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-left">
+              <div className="grid grid-cols-2 lg:grid-cols-3 gap-2.5 w-full max-w-4xl">
                 {state.seatOrder.map((pid) => {
                   const p = state.players[pid];
                   const g = state.gifts[p.giftId];
                   return (
                     <div
                       key={pid}
-                      className="rounded-2xl bg-[#071512]/90 border border-amber-300/35 p-4 flex items-center gap-3.5"
+                      className="rounded-2xl bg-[#071512]/90 border border-amber-300/40 p-3 flex items-center gap-2.5"
                     >
-                      <PlayerAvatar avatar={p.avatar} size="lg" />
-                      <div className="min-w-0 flex-1">
-                        <div className="font-extrabold text-white">{p.name}</div>
+                      <PlayerAvatar avatar={p.avatar} size="md" />
+                      <div className="min-w-0 flex-1 text-left">
+                        <div className="text-xs font-extrabold text-white truncate">{p.name}</div>
                         {g && (
                           <>
-                            <div className="text-xs text-emerald-300 font-bold">
-                              Gift #{g.labelNumber} · "{g.clue}"
+                            <div className="text-[10px] text-emerald-300 font-bold truncate">
+                              #{g.labelNumber} "{g.clue}"
                             </div>
-                            <div className="text-sm font-extrabold text-amber-200 mt-0.5">
+                            <div className="text-xs font-extrabold text-amber-200 truncate">
                               {g.secretContents || 'Unwrap IRL!'}
-                            </div>
-                            <div className="text-[11px] text-amber-100/60">
-                              Originally brought by {g.originalOwnerName}
                             </div>
                           </>
                         )}
@@ -518,71 +582,191 @@ export function HostScreen({ roomCode, onExit }: HostScreenProps) {
           )}
         </div>
 
-        {/* RIGHT SIDEBAR: LIVE GIFT OWNERSHIP TRACKER + ACTIVITY FEED (4 cols) */}
-        <aside className="lg:col-span-4 space-y-4">
-          <div className="glass-card rounded-3xl p-4">
-            <div className="flex items-center justify-between mb-3">
-              <h3 className="font-display text-lg font-extrabold text-amber-200 flex items-center gap-2">
-                <Gift className="h-4 w-4 text-amber-300" /> Live Gift Tracker
-              </h3>
-              <span className="text-[11px] font-bold text-amber-100/60">
-                {state.seatOrder.length} Seats
-              </span>
-            </div>
+        {/* SLIM RIGHT INFO RAIL (Fixed Width, Fits 16:9 Without Page Scroll) */}
+        <aside className="w-[270px] xl:w-[305px] shrink-0 h-full flex flex-col gap-3 min-h-0">
+          {state.phase === 'lobby' ? (
+            /* LOBBY QR SCAN & TESTING PANEL */
+            <div className="glass-card rounded-3xl p-4 h-full flex flex-col justify-between text-center overflow-y-auto">
+              <div className="space-y-2.5">
+                <div className="inline-block wood-sign rounded-xl px-3.5 py-0.5 text-[10px] font-extrabold uppercase tracking-widest text-amber-200">
+                  Scan With Phone
+                </div>
 
-            {state.seatOrder.length === 0 ? (
-              <p className="text-xs text-amber-100/60 py-4 text-center">
-                Players &amp; their mystery gift clues appear here as they scan the QR code!
-              </p>
-            ) : (
-              <div className="space-y-2 max-h-[340px] overflow-y-auto pr-1">
-                {state.seatOrder.map((pid, idx) => {
-                  const p = state.players[pid];
-                  const g = state.gifts[p.giftId];
-                  const isVip = state.vipPlayerId === pid;
-                  return (
-                    <div
-                      key={pid}
-                      className="flex items-center justify-between gap-2 rounded-xl bg-white/5 border border-white/10 px-3 py-2"
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <span className="text-[10px] font-bold text-amber-300/70 w-4">{idx + 1}.</span>
-                        <PlayerAvatar avatar={p.avatar} size="sm" />
-                        <div className="min-w-0">
-                          <div className="text-xs font-extrabold text-white truncate flex items-center gap-1">
+                {qrUrl && (
+                  <img
+                    src={qrUrl}
+                    alt="Scan to join White Elephant Party"
+                    className="mx-auto h-32 w-32 xl:h-36 xl:w-36 rounded-2xl border-4 border-amber-300/70 bg-white p-1 shadow-xl"
+                  />
+                )}
+
+                <div>
+                  <div className="text-[10px] font-extrabold uppercase tracking-widest text-amber-300">
+                    Room Code
+                  </div>
+                  <div className="font-display text-4xl font-extrabold tracking-[0.2em] text-white leading-none mt-0.5">
+                    {state.roomCode}
+                  </div>
+                </div>
+
+                <div className="rounded-2xl bg-white/5 border border-white/10 p-2.5 text-left space-y-1.5 text-[11px]">
+                  <div className="flex items-center justify-between">
+                    <span className="text-amber-200/75 font-bold">Rounds</span>
+                    <span className="font-extrabold text-amber-300">
+                      {state.totalRounds} ({state.totalRounds <= 3 ? 'Quick' : state.totalRounds <= 5 ? 'Standard' : 'Marathon'})
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-amber-200/75 font-bold">Captain</span>
+                    <span className="font-extrabold text-emerald-300 inline-flex items-center gap-1 truncate max-w-[140px]">
+                      <Crown className="h-3 w-3 text-amber-300 shrink-0" />
+                      {vipPlayer ? vipPlayer.name : '1st Player'}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Lobby Quick Bot Testing Controls */}
+              <div className="space-y-1.5 pt-2 border-t border-white/10">
+                <div className="flex gap-1.5">
+                  <button
+                    onClick={() => {
+                      sfx.pop();
+                      send({ type: 'add-bot' });
+                    }}
+                    className="flex-1 inline-flex items-center justify-center gap-1 rounded-xl bg-white/10 border border-white/15 py-2 text-[11px] font-bold text-white hover:bg-white/15"
+                  >
+                    <Bot className="h-3.5 w-3.5 text-emerald-300" /> + Bot
+                  </button>
+                  <button
+                    onClick={() => {
+                      const needed = Math.max(1, 6 - state.seatOrder.length);
+                      for (let i = 0; i < needed; i++) send({ type: 'add-bot' });
+                      sfx.pop();
+                    }}
+                    className="flex-1 inline-flex items-center justify-center gap-1 rounded-xl bg-emerald-500/20 border border-emerald-400/40 py-2 text-[11px] font-bold text-emerald-100 hover:bg-emerald-500/30"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" /> Fill to 6
+                  </button>
+                </div>
+                <a
+                  href={joinUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="w-full inline-flex items-center justify-center gap-1 rounded-xl bg-amber-400/15 border border-amber-300/35 py-1.5 text-[11px] font-bold text-amber-200 hover:bg-amber-400/25"
+                >
+                  <ExternalLink className="h-3 w-3" /> Open Phone Tab
+                </a>
+              </div>
+            </div>
+          ) : (
+            /* ACTIVE GAME: COMPACT GIFT TRACKER + 3-LINE RECENT FEED */
+            <>
+              <div className="glass-card rounded-3xl p-3.5 flex-1 min-h-0 flex flex-col">
+                <div className="flex items-center justify-between mb-2 shrink-0">
+                  <h3 className="font-display text-sm font-extrabold text-amber-200 flex items-center gap-1.5">
+                    <Gift className="h-4 w-4 text-amber-300" /> Gift Tracker
+                  </h3>
+                  <span className="text-[10px] font-bold text-amber-100/60">
+                    {state.seatOrder.length} Seats
+                  </span>
+                </div>
+
+                <div className="space-y-1.5 flex-1 min-h-0 overflow-y-auto pr-1">
+                  {state.seatOrder.map((pid, idx) => {
+                    const p = state.players[pid];
+                    const g = state.gifts[p.giftId];
+                    const isVip = state.vipPlayerId === pid;
+                    return (
+                      <div
+                        key={pid}
+                        className="flex items-center gap-2 rounded-xl bg-white/5 border border-white/10 px-2.5 py-1.5"
+                      >
+                        <span className="text-[10px] font-bold text-amber-300/70 w-3.5">{idx + 1}.</span>
+                        <PlayerAvatar avatar={p.avatar} size="xs" />
+                        <div className="min-w-0 flex-1">
+                          <div className="text-[11px] font-extrabold text-white truncate flex items-center gap-1">
                             <span>{p.name}</span>
-                            {isVip && <Crown className="h-3 w-3 text-amber-300 shrink-0" />}
+                            {isVip && <Crown className="h-2.5 w-2.5 text-amber-300 shrink-0" />}
                             {p.padlockRoundsLeft > 0 && ' 🔒'}
                             {p.roundLocked && ' 🛡️'}
                           </div>
                           {g && (
-                            <div className="text-[11px] text-amber-200/80 truncate">
+                            <div className="text-[10px] text-amber-200/80 truncate">
                               #{g.labelNumber} "{g.clue}"
                             </div>
                           )}
                         </div>
                       </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-
-          <div className="glass-card rounded-3xl p-4">
-            <h3 className="font-display text-sm font-extrabold uppercase tracking-wider text-amber-300/90 mb-2">
-              Party Feed
-            </h3>
-            <div className="space-y-1.5 max-h-[240px] overflow-y-auto pr-1 text-xs text-amber-100/80">
-              {state.eventLog.map((line, i) => (
-                <div key={i} className="rounded-lg bg-white/5 px-2.5 py-1.5">
-                  {line}
+                    );
+                  })}
                 </div>
-              ))}
-            </div>
-          </div>
+              </div>
+
+              <div className="glass-card rounded-2xl p-3 shrink-0">
+                <div className="text-[10px] font-extrabold uppercase tracking-wider text-amber-300/85 mb-1.5">
+                  Latest Activity
+                </div>
+                <div className="space-y-1 text-[11px] text-amber-100/85">
+                  {state.eventLog.slice(0, 3).map((line, i) => (
+                    <div key={i} className="truncate rounded-md bg-white/5 px-2 py-1">
+                      {line}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </>
+          )}
         </aside>
       </div>
+
+      {/* 3. FIXED-HEIGHT LOWER-THIRD BROADCAST BAR (Santa Announcer + 2/3 Continue Pill — 0px Shift!) */}
+      <footer className="h-[62px] shrink-0 rounded-2xl bg-gradient-to-r from-red-950/92 via-[#1d1118]/92 to-emerald-950/92 border border-amber-300/45 px-3.5 flex items-center justify-between gap-4 shadow-xl">
+        {/* Santa Live Caption */}
+        <div className="flex items-center gap-3 min-w-0 flex-1">
+          <button
+            onClick={() => state.santaSpeech && santaVoice.speakNow(state.santaSpeech.text, state.santaSpeech.mood)}
+            title="Replay Santa Voice"
+            className="shrink-0 rounded-full p-0.5 bg-gradient-to-b from-amber-200 to-amber-500 shadow hover:scale-105 transition"
+          >
+            <img
+              src="/art/santa-announcer.jpg"
+              alt="Santa Claus"
+              className="h-11 w-11 rounded-full object-cover"
+            />
+          </button>
+          <div className="min-w-0">
+            <div className="text-[9px] font-extrabold uppercase tracking-[0.2em] text-amber-300 leading-none mb-0.5">
+              Santa Claus · Live Announcer
+            </div>
+            <p className="text-xs lg:text-sm font-semibold text-amber-50 truncate">
+              "{state.santaSpeech?.text || 'Ho ho ho! Get ready for the next gift swap!'}"
+            </p>
+          </div>
+        </div>
+
+        {/* Seamless 2/3 Phone Continue Progress Pill (Fixed Slot!) */}
+        {gate && (
+          <div className="shrink-0 flex items-center gap-3 rounded-xl bg-black/35 border border-emerald-400/45 px-3.5 py-1.5">
+            <div className="text-right">
+              <div className="text-[11px] font-extrabold text-emerald-200 leading-tight">
+                {gate.totalHumans > 0
+                  ? `${gate.readyPlayerIds.length}/${gate.neededCount} Phones Ready (⅔)`
+                  : 'Auto-Advancing'}
+              </div>
+              <div className="h-1.5 w-28 rounded-full bg-white/15 overflow-hidden mt-1">
+                <div
+                  className="h-full bg-gradient-to-r from-emerald-400 to-amber-300 transition-all duration-300"
+                  style={{ width: `${Math.max(8, gatePct)}%` }}
+                />
+              </div>
+            </div>
+            <div className="inline-flex items-center gap-1 rounded-lg bg-amber-400/20 border border-amber-300/50 px-2.5 py-1 text-xs font-extrabold text-amber-200 tabular-nums">
+              <Timer className="h-3.5 w-3.5" /> {gateSecsLeft}s
+            </div>
+          </div>
+        )}
+      </footer>
     </div>
   );
 }
