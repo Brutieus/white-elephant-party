@@ -11,6 +11,9 @@ import {
   MicOff,
   Home,
   Crown,
+  Bot,
+  Sparkles,
+  ExternalLink,
 } from 'lucide-react';
 import type { ClientMessage, RoomState, ServerMessage } from '../../shared/types';
 import { RoomSocket } from '../lib/socket';
@@ -315,8 +318,41 @@ export function HostScreen({ roomCode, onExit }: HostScreenProps) {
                     </span>
                   </div>
                   <p className="text-[11px] text-amber-100/70 pt-1 border-t border-white/10">
-                    This TV screen is <strong>hands-free display only</strong>. Players tap their left neighbor on their phones, and the Room Captain starts the party right from their phone!
+                    This TV screen is <strong>hands-free display only</strong> during gameplay. Players tap their left neighbor on their phones, and the Room Captain starts the party from their phone!
                   </p>
+                </div>
+
+                {/* Quick Testing Controls (Lobby Scan Screen Only) */}
+                <div className="space-y-2 pt-1">
+                  <div className="flex gap-2">
+                    <button
+                      onClick={() => {
+                        sfx.pop();
+                        send({ type: 'add-bot' });
+                      }}
+                      className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/10 border border-white/15 px-3 py-2.5 text-xs font-bold text-white hover:bg-white/15"
+                    >
+                      <Bot className="h-4 w-4 text-emerald-300" /> + Add Bot
+                    </button>
+                    <button
+                      onClick={() => {
+                        const needed = Math.max(1, 6 - state.seatOrder.length);
+                        for (let i = 0; i < needed; i++) send({ type: 'add-bot' });
+                        sfx.pop();
+                      }}
+                      className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-500/20 border border-emerald-400/40 px-3 py-2.5 text-xs font-bold text-emerald-100 hover:bg-emerald-500/30"
+                    >
+                      <Sparkles className="h-4 w-4" /> Fill to 6 Bots
+                    </button>
+                  </div>
+                  <a
+                    href={joinUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-amber-400/15 border border-amber-300/35 px-3 py-2 text-xs font-bold text-amber-200 hover:bg-amber-400/25"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" /> Open Phone Controller Tab
+                  </a>
                 </div>
               </div>
 
