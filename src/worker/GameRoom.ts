@@ -206,6 +206,49 @@ export class GameRoom extends DurableObject {
     }
   }
 
+  private spawnBot() {
+    const st = this.stateData!;
+    const idx = st.seatOrder.length;
+    const name =
+      BOT_NAMES[this.botCounter % BOT_NAMES.length] +
+      (this.botCounter >= BOT_NAMES.length ? ` ${this.botCounter}` : '');
+    const clue = BOT_CLUES[this.botCounter % BOT_CLUES.length];
+    const secret = BOT_SECRETS[this.botCounter % BOT_SECRETS.length];
+    this.botCounter++;
+    const playerId = `bot_${Math.random().toString(36).slice(2, 8)}`;
+    const giftId = `g_${playerId}`;
+    const wrap = GIFT_WRAPS[idx % GIFT_WRAPS.length];
+    st.gifts[giftId] = {
+      id: giftId,
+      originalOwnerId: playerId,
+      originalOwnerName: name,
+      clue,
+      secretContents: secret,
+      wrapColor: wrap.wrap,
+      ribbonColor: wrap.ribbon,
+      labelNumber: idx + 1,
+    };
+    st.players[playerId] = {
+      id: playerId,
+      name,
+      avatar: AVATARS[(idx + 2) % AVATARS.length],
+      color: PLAYER_COLORS[idx % PLAYER_COLORS.length],
+      isBot: true,
+      connected: true,
+      giftId,
+      padlockRoundsLeft: 0,
+      roundLocked: false,
+      miniGameCount: 0,
+      groupAvoidPingsLeft: 0,
+      bonusCard: null,
+      bonusCardUsed: false,
+      hasPendingPeek: false,
+      peekedGiftIds: [],
+    };
+    st.seatOrder.push(playerId);
+    this.logEvent(`🤖 Bot ${name} joined the circle for testing.`);
+  }
+
   private handleMessage(conn: ClientConn, msg: ClientMessage) {
     const st = this.stateData!;
     switch (msg.type) {
@@ -238,7 +281,8 @@ export class GameRoom extends DurableObject {
           this.broadcastState();
           return;
         }
-        if (st.phase !== 'lobby') {
+        // Allow joining mid-session in practice/arcade mode!
+        if (st.phase !== 'lobby' && !st.practiceMode) {
           this.sendTo(conn.ws, { type: 'error', message: 'Game already in progress! Re-enter your exact name to reconnect.' });
           return;
         }
@@ -288,56 +332,116 @@ export class GameRoom extends DurableObject {
       }
 
       case 'add-bot': {
-        if (st.phase !== 'lobby') return;
-        const idx = st.seatOrder.length;
-        const name = BOT_NAMES[this.botCounter % BOT_NAMES.length] + (this.botCounter >= BOT_NAMES.length ? ` ${this.botCounter}` : '');
-        const clue = BOT_CLUES[this.botCounter % BOT_CLUES.length];
-        const secret = BOT_SECRETS[this.botCounter % BOT_SECRETS.length];
-        this.botCounter++;
-        const playerId = `bot_${Math.random().toString(36).slice(2, 8)}`;
-        const giftId = `g_${playerId}`;
-        const wrap = GIFT_WRAPS[idx % GIFT_WRAPS.length];
-        st.gifts[giftId] = {
-          id: giftId,
-          originalOwnerId: playerId,
-          originalOwnerName: name,
-          clue,
-          secretContents: secret,
-          wrapColor: wrap.wrap,
-          ribbonColor: wrap.ribbon,
-          labelNumber: idx + 1,
-        };
-        st.players[playerId] = {
-          id: playerId,
-          name,
-          avatar: AVATARS[(idx + 2) % AVATARS.length],
-          color: PLAYER_COLORS[idx % PLAYER_COLORS.length],
-          isBot: true,
-          connected: true,
-          giftId,
-          padlockRoundsLeft: 0,
-          roundLocked: false,
-          miniGameCount: 0,
-          groupAvoidPingsLeft: 0,
-          bonusCard: null,
-          bonusCardUsed: false,
-          hasPendingPeek: false,
-          peekedGiftIds: [],
-        };
-        st.seatOrder.push(playerId);
-        this.logEvent(`🤖 Bot ${name} joined the circle for testing.`);
+        if (st.phase !== 'lobby' && !st.practiceMode) return;
+        this.spawnBot();
         this.broadcastState();
         return;
       }
 
       case 'remove-player': {
-        if (st.phase !== 'lobby') return;
+        if (st.phase !== 'lobby' && !st.practiceMode) return;
         const pid = msg.playerId;
         const p = st.players[pid];
         if (!p) return;
         delete st.gifts[p.giftId];
         delete st.players[pid];
         st.seatOrder = st.seatOrder.filter((id) => id !== pid);
+        this.broadcastState();
+        return;
+      }
+
+      case 'practice-init': {
+        st.practiceMode = true;
+        conn.role = 'player';
+        if (!conn.playerId || !st.players[conn.playerId]) {
+          const cleanName = msg.name.trim().slice(0, 18) || 'Player 1';
+          const playerId = `p_${Math.random().toString(36).slice(2, 9)}`;
+          const idx = st.seatOrder.length;
+          const wrap = GIFT_WRAPS[idx % GIFT_WRAPS.length];
+          const giftId = `g_${playerId}`;
+          st.gifts[giftId] = {
+            id: giftId,
+            originalOwnerId: playerId,
+            originalOwnerName: cleanName,
+            clue: 'Practice Gift',
+            secretContents: 'Practice Trophy',
+            wrapColor: wrap.wrap,
+            ribbonColor: wrap.ribbon,
+            labelNumber: idx + 1,
+          };
+          st.players[playerId] = {
+            id: playerId,
+            name: cleanName,
+            avatar: msg.avatar || '🎅',
+            color: PLAYER_COLORS[idx % PLAYER_COLORS.length],
+            isBot: false,
+            connected: true,
+            giftId,
+            padlockRoundsLeft: 0,
+            roundLocked: false,
+            miniGameCount: 0,
+            groupAvoidPingsLeft: 0,
+            bonusCard: null,
+            bonusCardUsed: false,
+            hasPendingPeek: false,
+            peekedGiftIds: [],
+          };
+          st.seatOrder.push(playerId);
+          conn.playerId = playerId;
+        }
+        const desiredBots = Math.max(0, Math.min(5, msg.botCount));
+        const currentBots = Object.values(st.players).filter((p) => p.isBot).length;
+        for (let i = currentBots; i < desiredBots; i++) {
+          this.spawnBot();
+        }
+        this.saySanta('Welcome to the Holiday Mini-Game Arcade! Pick any of the 19 games to practice solo or challenge friends!', 'jolly');
+        this.sendTo(conn.ws, { type: 'joined', playerId: conn.playerId, state: st });
+        this.broadcastState();
+        return;
+      }
+
+      case 'practice-launch': {
+        if (!MINI_GAMES[msg.gameId]) return;
+        st.practiceMode = true;
+        this.clearTimers();
+        const meta = MINI_GAMES[msg.gameId];
+        const isBrawl = meta.category === 'brawl';
+        const needed = isBrawl ? (msg.gameId === 'pass-defuse' ? 3 : Math.min(4, Math.max(3, st.seatOrder.length))) : Math.min(4, Math.max(2, st.seatOrder.length));
+        while (st.seatOrder.length < needed) {
+          this.spawnBot();
+        }
+        // Prioritize all connected human players first, then bots to fill required slots
+        const humans = st.seatOrder.filter((id) => !st.players[id].isBot && st.players[id].connected);
+        const bots = st.seatOrder.filter((id) => st.players[id].isBot);
+        const maxPlayers = msg.gameId === 'pass-defuse' ? 3 : isBrawl ? 4 : Math.max(2, Math.min(4, humans.length || 2));
+        const ordered = [...humans, ...bots];
+        const participants = ordered.slice(0, maxPlayers);
+        if (participants.length < 2 && ordered.length >= 2) {
+          participants.push(ordered[1]);
+        }
+        st.announcement = {
+          mode: isBrawl ? 'brawl' : '1v1',
+          gameId: msg.gameId,
+          attackerId: participants[0],
+          participantIds: participants,
+          countdownSeconds: 0,
+          pausedByPlayerId: null,
+          pausedCardId: null,
+          saboteurUserId: msg.saboteurEffect ? '__practice_saboteur__' : null,
+          saboteurEffect: msg.saboteurEffect || null,
+          historyLog: [],
+        };
+        this.launchMiniGame();
+        return;
+      }
+
+      case 'practice-return-lobby': {
+        this.clearTimers();
+        st.phase = 'lobby';
+        st.miniGame = null;
+        st.announcement = null;
+        st.reward = null;
+        st.chaos = null;
         this.broadcastState();
         return;
       }
@@ -551,9 +655,22 @@ export class GameRoom extends DurableObject {
         if (st.phase !== 'challenge-select') return;
         const attackerId = st.activePlayerId;
         if (!attackerId) return;
-        if (conn.role === 'player' && conn.playerId !== attackerId) return;
+        if (conn.role === 'player' && conn.playerId && conn.playerId !== attackerId) {
+          this.sendTo(conn.ws, {
+            type: 'error',
+            message: `Only ${st.players[attackerId]?.name} (or the Host TV) can pick the opponent!`,
+          });
+          return;
+        }
         const target = st.players[msg.targetId];
-        if (!target || target.id === attackerId || isPlayerLocked(target)) return;
+        if (!target || target.id === attackerId) return;
+        if (isPlayerLocked(target)) {
+          this.sendTo(conn.ws, {
+            type: 'error',
+            message: `${target.name}'s gift is locked right now! Pick an unlocked player.`,
+          });
+          return;
+        }
         this.startAnnouncement('1v1', attackerId, [attackerId, target.id]);
         return;
       }
@@ -1759,7 +1876,9 @@ export class GameRoom extends DurableObject {
       this.triggerSwapAnim(pairs, 'Defuse Explosion Gift Rotation!');
       this.logEvent('💥 All 3 players picked unique gifts — instant 3-way swap executed!');
       this.saySanta('Clean sweep! All three players picked different gifts — swap right now!', 'celebrate');
-      setTimeout(() => this.finishTurn(), 2500);
+      if (!st.practiceMode) {
+        setTimeout(() => this.finishTurn(), 2500);
+      }
       return;
     }
 
@@ -1838,7 +1957,9 @@ export class GameRoom extends DurableObject {
       this.triggerSwapAnim(pairs, 'Defuse Dice Tiebreaker Swaps!');
       this.logEvent('🎲 Defuse explosion dice draft complete — gifts swapped!');
       this.broadcastState();
-      setTimeout(() => this.finishTurn(), 2200);
+      if (!st.practiceMode) {
+        setTimeout(() => this.finishTurn(), 2200);
+      }
     }
   }
 
@@ -1940,8 +2061,16 @@ export class GameRoom extends DurableObject {
     mg.loserIds = mg.participantIds.filter((id) => id !== winnerId);
     const winner = st.players[winnerId];
     this.logEvent(`🏆 ${winner.name} won ${MINI_GAMES[mg.gameId].name}!`);
-    this.saySanta(`Ho ho ho! ${winner.name} wins ${MINI_GAMES[mg.gameId].name}! Choose your gift reward on your phone!`, 'celebrate');
+    this.saySanta(
+      st.practiceMode
+        ? `Ho ho ho! ${winner.name} wins ${MINI_GAMES[mg.gameId].name}! Ready for another round?`
+        : `Ho ho ho! ${winner.name} wins ${MINI_GAMES[mg.gameId].name}! Choose your gift reward on your phone!`,
+      'celebrate'
+    );
     this.broadcastState();
+
+    // In Practice/Arcade Mode, stay on results so players can rematch or pick another game!
+    if (st.practiceMode) return;
 
     // Transition to Reward screen after brief result celebration
     setTimeout(() => {

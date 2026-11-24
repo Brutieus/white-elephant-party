@@ -1,33 +1,44 @@
 import { useState } from 'react';
 import { motion } from 'framer-motion';
-import { Tv, Smartphone, Sparkles, Gift, Users, Gamepad2 } from 'lucide-react';
+import { Tv, Smartphone, Sparkles, Gift, Users, Gamepad2, Bot } from 'lucide-react';
 import { sfx } from '../lib/sound';
 import { santaVoice } from '../lib/santa';
 
 interface LandingPageProps {
   onHost: (roomCode: string) => void;
   onJoin: (roomCode: string) => void;
+  onArcade: (roomCode: string, mode: 'solo' | 'friends') => void;
 }
 
-export function LandingPage({ onHost, onJoin }: LandingPageProps) {
+export function LandingPage({ onHost, onJoin, onArcade }: LandingPageProps) {
   const [joinCode, setJoinCode] = useState('');
   const [creating, setCreating] = useState(false);
+
+  const allocateCode = async () => {
+    try {
+      const res = await fetch('/api/new-room', { method: 'POST' });
+      const data = (await res.json()) as { roomCode?: string };
+      return data.roomCode || String(Math.floor(1000 + Math.random() * 9000));
+    } catch {
+      return String(Math.floor(1000 + Math.random() * 9000));
+    }
+  };
 
   const handleCreateRoom = async () => {
     sfx.jingleChime();
     santaVoice.speakNow('Ho ho ho! Setting up your White Elephant Party room!', 'jolly');
     setCreating(true);
-    try {
-      const res = await fetch('/api/new-room', { method: 'POST' });
-      const data = (await res.json()) as { roomCode?: string };
-      const code = data.roomCode || String(Math.floor(1000 + Math.random() * 9000));
-      onHost(code);
-    } catch {
-      const fallback = String(Math.floor(1000 + Math.random() * 9000));
-      onHost(fallback);
-    } finally {
-      setCreating(false);
-    }
+    const code = await allocateCode();
+    setCreating(false);
+    onHost(code);
+  };
+
+  const handleOpenArcade = async (mode: 'solo' | 'friends') => {
+    sfx.jingleChime();
+    setCreating(true);
+    const code = await allocateCode();
+    setCreating(false);
+    onArcade(code, mode);
   };
 
   const handleJoinSubmit = (e: React.FormEvent) => {
@@ -111,6 +122,43 @@ export function LandingPage({ onHost, onJoin }: LandingPageProps) {
                 🎁 Join Room
               </button>
             </form>
+          </div>
+        </div>
+
+        {/* Mini-Game Arcade & Practice Mode Banner Card */}
+        <div className="mt-6 glass-card rounded-3xl p-6 md:p-7 border-violet-400/35 flex flex-col md:flex-row items-center justify-between gap-6">
+          <div className="flex items-start gap-4 text-left">
+            <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-violet-500 to-fuchsia-700 text-white shadow-lg">
+              <Gamepad2 className="h-7 w-7" />
+            </div>
+            <div>
+              <div className="text-[11px] font-extrabold uppercase tracking-widest text-violet-300">
+                Practice &amp; Free-Play Mode
+              </div>
+              <h2 className="font-display text-2xl font-extrabold text-white">
+                Mini-Game Arcade (All 19 Games)
+              </h2>
+              <p className="mt-1 text-sm text-amber-100/75 max-w-xl">
+                Jump straight into any of the 10 Arcade, 5 Social, or 4 Group Brawl mini-games to test, practice solo against AI bots, or battle friends with a room code!
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-col sm:flex-row md:flex-col gap-2.5 w-full md:w-64 shrink-0">
+            <button
+              disabled={creating}
+              onClick={() => handleOpenArcade('solo')}
+              className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-violet-500 to-fuchsia-500 px-5 py-3.5 text-sm font-extrabold text-white shadow-lg hover:brightness-110 active:scale-95 transition"
+            >
+              <Bot className="h-4 w-4" /> Solo Practice vs Bots
+            </button>
+            <button
+              disabled={creating}
+              onClick={() => handleOpenArcade('friends')}
+              className="w-full inline-flex items-center justify-center gap-2 rounded-2xl border border-violet-300/40 bg-violet-500/15 hover:bg-violet-500/30 px-5 py-3 text-sm font-extrabold text-violet-100 active:scale-95 transition"
+            >
+              <Users className="h-4 w-4" /> Play Mini-Games w/ Friends
+            </button>
           </div>
         </div>
 

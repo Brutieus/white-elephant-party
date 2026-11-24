@@ -254,6 +254,7 @@ export interface SantaSpeech {
 
 export interface RoomState {
   roomCode: string;
+  practiceMode?: boolean;
   phase: GamePhase;
   totalRounds: number;
   currentRound: number;
@@ -333,6 +334,10 @@ export type ClientMessage =
   | { type: 'reward-brawl'; action: 'steal' | 'swap'; targetA: string; targetB?: string }
   // Host Demo Controls
   | { type: 'host-trigger-specific'; kind: 'chaos' | '1v1' | 'brawl'; id?: string }
+  // Mini-Game Arcade / Practice Mode
+  | { type: 'practice-init'; name: string; avatar: string; botCount: number }
+  | { type: 'practice-launch'; gameId: MiniGameId; saboteurEffect?: SaboteurEffect | null }
+  | { type: 'practice-return-lobby' }
   | { type: 'restart-game' };
 
 // Server -> Client WebSocket messages

@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import type { ClientMessage, RoomState, ServerMessage } from '../../shared/types';
 import { BRAWL_GAME_IDS, CHAOS_META, HEAD_TO_HEAD_IDS, MINI_GAMES } from '../../shared/catalog';
+import { isPlayerLocked } from '../../shared/logic';
 import { RoomSocket } from '../lib/socket';
 import { sfx } from '../lib/sound';
 import { santaVoice } from '../lib/santa';
@@ -491,13 +492,46 @@ export function HostScreen({ roomCode, onExit }: HostScreenProps) {
                 {state.players[state.activePlayerId || '']?.name} Is Picking a Rival!
               </h2>
               <p className="text-amber-100/80 text-sm">
-                Waiting for {state.players[state.activePlayerId || '']?.name} to pick any unlocked seat on their phone for a 1v1 Steal Mini-Game...
+                {state.players[state.activePlayerId || '']?.name} can pick an opponent on their phone — or tap any unlocked player below on the Host Screen!
               </p>
               <SeatingCircle
                 state={state}
                 compact
                 highlightIds={state.activePlayerId ? [state.activePlayerId] : []}
+                onSeatClick={(pid) => {
+                  if (pid === state.activePlayerId) return;
+                  if (isPlayerLocked(state.players[pid])) return;
+                  sfx.pop();
+                  send({ type: 'select-challenge-target', targetId: pid });
+                }}
               />
+              <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
+                {state.seatOrder
+                  .filter((id) => id !== state.activePlayerId)
+                  .map((pid) => {
+                    const p = state.players[pid];
+                    const locked = isPlayerLocked(p);
+                    return (
+                      <button
+                        key={pid}
+                        disabled={locked}
+                        onClick={() => {
+                          sfx.pop();
+                          send({ type: 'select-challenge-target', targetId: pid });
+                        }}
+                        className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-extrabold transition ${
+                          locked
+                            ? 'border-white/10 bg-white/5 text-white/40 cursor-not-allowed'
+                            : 'border-amber-300/50 bg-amber-400/20 hover:bg-amber-400/35 text-white'
+                        }`}
+                      >
+                        <span>{p.avatar}</span>
+                        <span>{p.name}</span>
+                        {locked && <span>🔒</span>}
+                      </button>
+                    );
+                  })}
+              </div>
             </div>
           )}
 

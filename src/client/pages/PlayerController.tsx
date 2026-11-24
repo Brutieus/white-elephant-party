@@ -52,11 +52,11 @@ export function PlayerController({ initialRoomCode, onExit }: PlayerControllerPr
   const [confirmOutsideCard, setConfirmOutsideCard] = useState(false);
 
   const socketRef = useRef<RoomSocket | null>(null);
+  const pendingJoinRef = useRef<ClientMessage | null>(null);
   const wakeLocked = useWakeLock(Boolean(myPlayerId));
 
   useEffect(() => {
     if (!joinedRoom) return;
-    const savedId = sessionStorage.getItem(`wep_pid_${joinedRoom}`);
 
     const sock = new RoomSocket(
       joinedRoom,
@@ -67,7 +67,10 @@ export function PlayerController({ initialRoomCode, onExit }: PlayerControllerPr
           sessionStorage.setItem(`wep_pid_${joinedRoom}`, msg.playerId);
         } else if (msg.type === 'state') {
           setState(msg.state);
-          if (msg.yourPlayerId) setMyPlayerId(msg.yourPlayerId);
+          if (msg.yourPlayerId) {
+            setMyPlayerId(msg.yourPlayerId);
+            sessionStorage.setItem(`wep_pid_${joinedRoom}`, msg.yourPlayerId);
+          }
         } else if (msg.type === 'peek-result') {
           sfx.jingleChime();
           setPeekMode(null);
@@ -79,8 +82,15 @@ export function PlayerController({ initialRoomCode, onExit }: PlayerControllerPr
       },
       setConnected,
       () => {
-        if (savedId) {
-          sock.send({ type: 'player-join', playerId: savedId, name: '', avatar: AVATARS[0], clue: '' });
+        if (pendingJoinRef.current) {
+          sock.send(pendingJoinRef.current);
+          pendingJoinRef.current = null;
+          return;
+        }
+        // Always read latest saved playerId on every reconnect so server re-binds conn.playerId!
+        const latestSavedId = sessionStorage.getItem(`wep_pid_${joinedRoom}`);
+        if (latestSavedId) {
+          sock.send({ type: 'player-join', playerId: latestSavedId, name: '', avatar: AVATARS[0], clue: '' });
         }
       }
     );
@@ -95,25 +105,18 @@ export function PlayerController({ initialRoomCode, onExit }: PlayerControllerPr
     const cleaned = roomCode.trim().toUpperCase();
     if (cleaned.length < 4 || !name.trim()) return;
     sfx.pop();
+    const joinPayload: ClientMessage = {
+      type: 'player-join',
+      name: name.trim(),
+      avatar,
+      clue: clue.trim() || 'Mystery Box',
+      secretContents: secretContents.trim() || undefined,
+    };
     if (!joinedRoom || joinedRoom !== cleaned) {
+      pendingJoinRef.current = joinPayload;
       setJoinedRoom(cleaned);
-      setTimeout(() => {
-        socketRef.current?.send({
-          type: 'player-join',
-          name: name.trim(),
-          avatar,
-          clue: clue.trim() || 'Mystery Box',
-          secretContents: secretContents.trim() || undefined,
-        });
-      }, 350);
     } else {
-      send({
-        type: 'player-join',
-        name: name.trim(),
-        avatar,
-        clue: clue.trim() || 'Mystery Box',
-        secretContents: secretContents.trim() || undefined,
-      });
+      send(joinPayload);
     }
   };
 
@@ -283,6 +286,13 @@ export function PlayerController({ initialRoomCode, onExit }: PlayerControllerPr
         </div>
       </header>
 
+      {/* IN-GAME ERROR TOAST */}
+      {errorMsg && (
+        <div className="mb-3 rounded-2xl bg-rose-600/90 border border-rose-300 px-4 py-2.5 text-center text-xs font-extrabold text-white shadow-lg">
+          {errorMsg}
+        </div>
+      )}
+
       {/* PRIVATE SECRET GIFT PEEK PING BANNER (Only visible on THIS player's phone!) */}
       {me.hasPendingPeek && state.phase !== 'lobby' && state.phase !== 'big-reveal' && (
         <motion.button
@@ -304,20 +314,24 @@ export function PlayerController({ initialRoomCode, onExit }: PlayerControllerPr
 
       {/* MAIN CONTEXTUAL CONTROLLER AREA */}
       <main className="flex-1 space-y-4">
-        {/* LOBBY: TAP WHO IS SITTING TO YOUR LEFT */}
+        {/* LOBBY: ARCADE WAITING OR TAP WHO IS SITTING TO YOUR LEFT */}
         {state.phase === 'lobby' && (
           <div className="glass-card rounded-3xl p-5 space-y-4">
             <div className="text-center">
-              <div className="text-3xl mb-1">🪑</div>
-              <h2 className="font-display text-2xl font-extrabold text-white">You’re in Room {state.roomCode}!</h2>
+              <div className="text-3xl mb-1">{state.practiceMode ? '🎮' : '🪑'}</div>
+              <h2 className="font-display text-2xl font-extrabold text-white">
+                {state.practiceMode ? `Mini-Game Arcade ${state.roomCode}` : `You’re in Room ${state.roomCode}!`}
+              </h2>
               <p className="text-xs text-amber-100/75 mt-1">
-                {state.seatingLocked
-                  ? 'Seating is locked! Watch the TV for Santa to kick off the party.'
-                  : 'Help lock in the real-world seating circle: tap the person sitting immediately to your LEFT!'}
+                {state.practiceMode
+                  ? 'Connected! Waiting for the Arcade Host to pick the next mini-game...'
+                  : state.seatingLocked
+                    ? 'Seating is locked! Watch the TV for Santa to kick off the party.'
+                    : 'Help lock in the real-world seating circle: tap the person sitting immediately to your LEFT!'}
               </p>
             </div>
 
-            {!state.seatingLocked && state.seatOrder.length > 1 && (
+            {!state.practiceMode && !state.seatingLocked && state.seatOrder.length > 1 && (
               <div className="grid grid-cols-2 gap-2">
                 {state.seatOrder
                   .filter((id) => id !== myPlayerId)
