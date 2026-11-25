@@ -14,7 +14,6 @@ import {
   Bot,
   Sparkles,
   ExternalLink,
-  Timer,
   Trophy,
   Lock,
   Swords,
@@ -28,6 +27,7 @@ import { santaVoice, type SantaVoiceStatus } from '../lib/santa';
 import { SeatingCircle } from '../components/SeatingCircle';
 import { PlayerAvatar } from '../components/PlayerAvatar';
 import { FullscreenPrompt, FullscreenToggleButton } from '../components/FullscreenPrompt';
+import { SantaSpeechBar } from '../components/SantaSpeechBar';
 import { MiniGameHostView } from '../minigames/MiniGameHostView';
 
 interface HostScreenProps {
@@ -768,74 +768,20 @@ export function HostScreen({ roomCode, onExit }: HostScreenProps) {
         </aside>
       </div>
 
-      {/* 3. FIXED-HEIGHT LOWER-THIRD BROADCAST BAR (Santa Announcer + 2/3 Continue Pill — 0px Shift!) */}
-      <footer className="h-[62px] shrink-0 rounded-2xl bg-gradient-to-r from-red-950/92 via-[#1d1118]/92 to-emerald-950/92 border border-amber-300/45 px-3.5 flex items-center justify-between gap-4 shadow-xl">
-        {/* Santa Live Caption */}
-        <div className="flex items-center gap-3 min-w-0 flex-1">
-          <button
-            onClick={() =>
-              state.santaSpeech?.clips?.length
-                ? void santaVoice.playClips(state.santaSpeech.clips)
-                : void santaVoice.playClips(['mic-back'])
-            }
-            title="Replay Santa Voice"
-            className="shrink-0 rounded-full p-0.5 bg-gradient-to-b from-amber-200 to-amber-500 shadow hover:scale-105 transition"
-          >
-            <img
-              src="/art/santa-announcer.jpg"
-              alt="Santa Claus"
-              className="h-11 w-11 rounded-full object-cover"
-            />
-          </button>
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 text-[9px] font-extrabold uppercase tracking-[0.2em] text-amber-300 leading-none mb-0.5 flex-wrap">
-              <span>Santa Claus · Live Announcer</span>
-              {santaStatus.mode === 'ready' && (
-                <span className="rounded bg-emerald-500/25 border border-emerald-400/50 px-1.5 py-0.5 text-[8px] text-emerald-200">
-                  STUDIO SANTA
-                </span>
-              )}
-              {santaStatus.mode === 'speaking' && (
-                <span className="rounded bg-sky-500/25 border border-sky-400/50 px-1.5 py-0.5 text-[8px] text-sky-200 animate-pulse">
-                  SPEAKING...
-                </span>
-              )}
-              {santaStatus.mode === 'autoplay-blocked' && (
-                <span className="rounded bg-amber-400/30 border border-amber-300 px-1.5 py-0.5 text-[8px] text-amber-100 animate-pulse">
-                  CLICK SANTA TO UNLOCK AUDIO
-                </span>
-              )}
-            </div>
-            <p className="text-xs lg:text-sm font-semibold text-amber-50 truncate">
-              "{state.santaSpeech?.text || 'Welcome to the White Elephant Party!'}"
-            </p>
-          </div>
-        </div>
-
-        {/* Seamless 2/3 Phone Continue Progress Pill (Fixed Slot!) */}
-        {gate && (
-          <div className="shrink-0 flex items-center gap-3 rounded-xl bg-black/35 border border-emerald-400/45 px-3.5 py-1.5">
-            <div className="text-right">
-              <div className="text-[11px] font-extrabold text-emerald-200 leading-tight">
-                {state.pausedBy
-                  ? `⏸ Paused by ${state.pausedBy.playerName}`
-                  : gate.totalHumans > 0
-                    ? `${gate.readyPlayerIds.length}/${gate.neededCount} Phones Ready (⅔)`
-                    : 'Auto-Advancing'}
-              </div>
-              <div className="h-1.5 w-28 rounded-full bg-white/15 overflow-hidden mt-1">
-                <div
-                  className="h-full bg-gradient-to-r from-emerald-400 to-amber-300 transition-all duration-300"
-                  style={{ width: `${Math.max(8, gatePct)}%` }}
-                />
-              </div>
-            </div>
-            <div className="inline-flex items-center gap-1 rounded-lg bg-amber-400/20 border border-amber-300/50 px-2.5 py-1 text-xs font-extrabold text-amber-200 tabular-nums">
-              <Timer className="h-3.5 w-3.5" /> {state.pausedBy ? `PAUSED` : `${gateSecsLeft}s`}
-            </div>
-          </div>
-        )}
-      </footer>
+      {/* 3. FIXED-HEIGHT LOWER-THIRD SANTA SPEECH BUBBLE + 2/3 CONTINUE PILL (0px Circle Shift!) */}
+      <SantaSpeechBar
+        speech={state.santaSpeech}
+        status={santaStatus}
+        onReplay={() =>
+          state.santaSpeech?.clips?.length
+            ? void santaVoice.playClips(state.santaSpeech.clips)
+            : void santaVoice.playClips(['mic-back'])
+        }
+        gate={gate}
+        gatePct={gatePct}
+        gateSecsLeft={gateSecsLeft}
+        pausedBy={state.pausedBy}
+      />
     </div>
   );
 }

@@ -179,6 +179,26 @@
   animation: bulbTwinkle 2.2s ease-in-out infinite;
 }
 
+/* Warm Cream-Parchment Gold-Rimmed Santa Speech Bubble */
+.santa-speech-bubble {
+  background: linear-gradient(180deg, #fffdf7 0%, #fff4dc 68%, #fae7be 100%);
+  border: 2.5px solid #e5b858;
+  box-shadow:
+    0 12px 28px rgba(0, 0, 0, 0.5),
+    0 4px 0 rgba(164, 114, 34, 0.72),
+    0 0 22px rgba(251, 191, 36, 0.22),
+    inset 0 2px 3px rgba(255, 255, 255, 0.95);
+}
+
+@keyframes santaSparkle {
+  0%, 100% { opacity: 0.55; transform: scale(0.85) rotate(0deg); }
+  50% { opacity: 1; transform: scale(1.18) rotate(12deg); }
+}
+
+.santa-sparkle {
+  animation: santaSparkle 2.4s ease-in-out infinite;
+}
+
 /* Saboteur 5-second visual/control handicaps */
 @keyframes saboteurWobble {
   0%, 100% { transform: rotate(-4deg) translate(-6px, 3px); }
