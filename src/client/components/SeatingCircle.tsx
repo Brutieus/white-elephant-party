@@ -232,13 +232,14 @@ export function SeatingCircle({
                 className="border-0 shadow-none"
               />
 
-              {/* Seat index pill */}
+              {/* Permanent Player Number pill (P1..P30) */}
               <span
+                title={`Player ${player.playerNumber || idx + 1}`}
                 className={`absolute -top-1 -left-1 flex items-center justify-center rounded-full bg-gradient-to-b from-red-500 to-red-800 border border-amber-200 font-extrabold text-white shadow ${
-                  phone ? 'h-4 w-4 text-[8px]' : 'h-5 w-5 text-[10px]'
+                  phone ? 'h-4 min-w-4 px-0.5 text-[8px]' : 'h-5 min-w-5 px-1 text-[10px]'
                 }`}
               >
-                {idx + 1}
+                P{player.playerNumber || idx + 1}
               </span>
 
               {/* Lock / Shield / Bomb indicators */}

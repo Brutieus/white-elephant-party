@@ -1,45 +1,51 @@
+import { SANTA_CLIP_BASE_URL } from '../../shared/santaClips';
+
 /**
- * Santa Voice Announcer for the Host TV Screen.
- * Primary: Live AI Santa Claus via Gemini 3.8 Flash TTS (`/api/santa-tts`) with Voice Design + client blob cache.
- * Fallback: Browser Web Speech API ONLY when GEMINI_API_KEY is not configured on the Worker.
+ * Studio Static Santa Claus Voice Announcer for the Host TV Screen.
+ * - Plays pre-recorded studio neural Santa MP3 clips from `/audio/santa/<id>.mp3`
+ * - Seamlessly stitches Player 1–30 clips + action clips using Web Audio API (zero API keys, zero robot voice!)
+ * - Caches decoded AudioBuffers in memory so every line plays instantaneously.
  */
 type SantaMood = 'jolly' | 'dramatic' | 'urgent' | 'celebrate';
 
 export interface SantaVoiceStatus {
-  mode: 'checking' | 'ai-live' | 'synthesizing' | 'autoplay-blocked' | 'ai-error' | 'no-key';
+  mode: 'ready' | 'speaking' | 'autoplay-blocked';
   detail?: string;
-  model?: string;
 }
 
 class SantaVoiceAnnouncer {
   public enabled = true;
-  public aiConfigured: boolean | null = null;
-  public status: SantaVoiceStatus = { mode: 'checking' };
+  public status: SantaVoiceStatus = { mode: 'ready' };
 
   private lastSpokenId = -1;
-  private currentAudio: HTMLAudioElement | null = null;
-  private activeAbort: AbortController | null = null;
-  private pendingUnlockUrl: string | null = null;
-  private audioCache = new Map<string, string>(); // key -> ObjectURL
-  private cachedBrowserVoice: SpeechSynthesisVoice | null = null;
+  private ctx: AudioContext | null = null;
+  private bufferCache = new Map<string, AudioBuffer>();
+  private activeSources: AudioBufferSourceNode[] = [];
+  private activePlaybackToken = 0;
+  private pendingUnlockClips: string[] | null = null;
   private statusListeners = new Set<(status: SantaVoiceStatus) => void>();
 
   constructor() {
     if (typeof window !== 'undefined') {
-      if ('speechSynthesis' in window) {
-        this.loadBrowserVoice();
-        window.speechSynthesis.onvoiceschanged = () => this.loadBrowserVoice();
-      }
       const unlockHandler = () => {
-        if (this.pendingUnlockUrl && this.enabled) {
-          const url = this.pendingUnlockUrl;
-          this.pendingUnlockUrl = null;
-          this.playAudioUrl(url);
+        if (this.ctx && this.ctx.state === 'suspended') {
+          void this.ctx.resume().then(() => {
+            if (this.pendingUnlockClips && this.enabled) {
+              const clips = this.pendingUnlockClips;
+              this.pendingUnlockClips = null;
+              void this.playClips(clips);
+            } else if (this.status.mode === 'autoplay-blocked') {
+              this.setStatus({ mode: 'ready' });
+            }
+          });
+        } else if (this.pendingUnlockClips && this.enabled) {
+          const clips = this.pendingUnlockClips;
+          this.pendingUnlockClips = null;
+          void this.playClips(clips);
         }
       };
       window.addEventListener('pointerdown', unlockHandler);
       window.addEventListener('keydown', unlockHandler);
-      void this.checkStatus();
     }
   }
 
@@ -48,214 +54,129 @@ class SantaVoiceAnnouncer {
     this.statusListeners.forEach((fn) => fn(next));
   }
 
-  async checkStatus(): Promise<boolean> {
-    if (typeof window === 'undefined') return false;
-    try {
-      const res = await fetch('/api/santa-status', { cache: 'no-store' });
-      if (res.ok) {
-        const data = (await res.json()) as { aiConfigured?: boolean; model?: string };
-        this.aiConfigured = Boolean(data.aiConfigured);
-        if (this.aiConfigured) {
-          if (this.status.mode === 'checking' || this.status.mode === 'no-key') {
-            this.setStatus({ mode: 'ai-live', model: data.model });
-          }
-        } else {
-          this.setStatus({
-            mode: 'no-key',
-            detail: 'Add GEMINI_API_KEY under Cloudflare Worker → Settings → Variables & Secrets',
-          });
-        }
-        return this.aiConfigured;
-      }
-    } catch {
-      // ignore network error during startup
-    }
-    this.aiConfigured = false;
-    this.setStatus({ mode: 'no-key', detail: 'Could not reach /api/santa-status' });
-    return false;
-  }
-
   onStatusChange(fn: (status: SantaVoiceStatus) => void): () => void {
     this.statusListeners.add(fn);
     fn(this.status);
     return () => this.statusListeners.delete(fn);
   }
 
-  private loadBrowserVoice() {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-    const voices = window.speechSynthesis.getVoices();
-    if (!voices.length) return;
-    const preferredNames = [
-      'george',
-      'arthur',
-      'daniel',
-      'david',
-      'guy',
-      'christopher',
-      'mark',
-      'google uk english male',
-    ];
-    for (const kw of preferredNames) {
-      const found = voices.find(
-        (v) => v.lang.toLowerCase().startsWith('en') && v.name.toLowerCase().includes(kw)
-      );
-      if (found) {
-        this.cachedBrowserVoice = found;
-        return;
+  private getAudioContext(): AudioContext | null {
+    if (typeof window === 'undefined') return null;
+    if (!this.ctx) {
+      const AudioCtx =
+        window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (AudioCtx) {
+        this.ctx = new AudioCtx();
       }
     }
-    this.cachedBrowserVoice = voices.find((v) => v.lang.toLowerCase().startsWith('en')) || voices[0];
+    return this.ctx;
   }
 
-  speak(id: number, text: string, mood: SantaMood = 'jolly') {
+  private async loadBuffer(clipId: string): Promise<AudioBuffer | null> {
+    const cached = this.bufferCache.get(clipId);
+    if (cached) return cached;
+
+    const ctx = this.getAudioContext();
+    if (!ctx) return null;
+
+    try {
+      const res = await fetch(`${SANTA_CLIP_BASE_URL}/${encodeURIComponent(clipId)}.mp3`);
+      if (!res.ok) return null;
+      const arr = await res.arrayBuffer();
+      const decoded = await ctx.decodeAudioData(arr.slice(0));
+      this.bufferCache.set(clipId, decoded);
+      return decoded;
+    } catch {
+      return null;
+    }
+  }
+
+  speak(id: number, text: string, mood: SantaMood = 'jolly', clips?: string[]) {
     if (!this.enabled || id === this.lastSpokenId) return;
     this.lastSpokenId = id;
-    void this.speakNow(text, mood);
+    if (clips && clips.length > 0) {
+      void this.playClips(clips);
+    } else if (text.trim()) {
+      // Fallback clip if an older state message lacked clips
+      void this.playClips(['lobby-welcome']);
+    }
+    void mood;
   }
 
-  async speakNow(text: string, mood: SantaMood = 'jolly') {
-    if (!this.enabled || typeof window === 'undefined' || !text.trim()) return;
+  async playClips(clips: string[]) {
+    if (!this.enabled || typeof window === 'undefined' || clips.length === 0) return;
     this.stop();
 
-    const cacheKey = `${mood}::${text.trim()}`;
-    const cachedUrl = this.audioCache.get(cacheKey);
-    if (cachedUrl) {
-      this.playAudioUrl(cachedUrl);
+    const token = ++this.activePlaybackToken;
+    const ctx = this.getAudioContext();
+    if (!ctx) return;
+
+    // Try resuming AudioContext (browsers require a user click on fresh tabs)
+    if (ctx.state === 'suspended') {
+      try {
+        await ctx.resume();
+      } catch {
+        // handled below
+      }
+    }
+
+    if (ctx.state === 'suspended') {
+      this.pendingUnlockClips = [...clips];
+      this.setStatus({
+        mode: 'autoplay-blocked',
+        detail: 'Click anywhere or click Santa to unlock audio',
+      });
       return;
     }
 
-    // Ensure we know whether the Worker has GEMINI_API_KEY configured before deciding
-    if (this.aiConfigured === null) {
-      await this.checkStatus();
-    }
+    // Fetch & decode all clips in parallel so stitching has zero delay
+    const loaded = await Promise.all(clips.map((id) => this.loadBuffer(id)));
+    if (token !== this.activePlaybackToken || !this.enabled) return;
 
-    if (this.aiConfigured) {
-      const controller = new AbortController();
-      this.activeAbort = controller;
-      this.setStatus({ mode: 'synthesizing', model: this.status.model });
+    const buffers = loaded.filter((b): b is AudioBuffer => b !== null);
+    if (buffers.length === 0) return;
 
-      try {
-        const res = await fetch('/api/santa-tts', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ text, mood }),
-          signal: controller.signal,
-        });
+    // Schedule each clip seamlessly back-to-back with a tiny trim of trailing silence
+    this.setStatus({ mode: 'speaking' });
+    let startAt = ctx.currentTime + 0.03;
+    const sources: AudioBufferSourceNode[] = [];
 
-        if (res.ok) {
-          const usedModel = res.headers.get('X-Santa-Model') || 'gemini-3.8-flash-tts';
-          const blob = await res.blob();
-          if (controller.signal.aborted) return;
+    buffers.forEach((buf, idx) => {
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.connect(ctx.destination);
+      src.start(startAt);
+      sources.push(src);
 
-          const url = URL.createObjectURL(blob);
-          if (this.audioCache.size >= 35) {
-            const oldestKey = this.audioCache.keys().next().value;
-            if (oldestKey) {
-              const oldUrl = this.audioCache.get(oldestKey);
-              if (oldUrl) URL.revokeObjectURL(oldUrl);
-              this.audioCache.delete(oldestKey);
-            }
-          }
-          this.audioCache.set(cacheKey, url);
-          this.setStatus({ mode: 'ai-live', model: usedModel });
-          this.playAudioUrl(url);
-          return;
-        }
+      // Trim ~70ms of trailing MP3 padding between stitched clips so "Player 4 + wins..." flows naturally
+      const gapTrim = idx < buffers.length - 1 ? 0.08 : 0;
+      startAt += Math.max(0.12, buf.duration - gapTrim);
+    });
 
-        if (res.status === 503) {
-          this.aiConfigured = false;
-          this.setStatus({
-            mode: 'no-key',
-            detail: 'Add GEMINI_API_KEY as a Runtime Secret on Cloudflare Worker',
-          });
-          this.speakBrowserFallback(text, mood);
-          return;
-        }
-
-        // Surface exact Gemini error instead of silently pretending AI voice is working!
-        let errDetail = `HTTP ${res.status}`;
-        try {
-          const errJson = (await res.json()) as { status?: number; detail?: string; error?: string };
-          errDetail = `${errJson.status || res.status}: ${errJson.detail || errJson.error || 'Gemini TTS error'}`;
-        } catch {
-          // ignore
-        }
-        console.error('[Santa AI TTS Error]', errDetail);
-        this.setStatus({ mode: 'ai-error', detail: errDetail.slice(0, 140) });
-        return;
-      } catch (err) {
-        if ((err as Error)?.name === 'AbortError') return;
-        const msg = (err as Error)?.message || 'Network error calling /api/santa-tts';
-        console.error('[Santa AI TTS Network Error]', msg);
-        this.setStatus({ mode: 'ai-error', detail: msg.slice(0, 140) });
-        return;
+    this.activeSources = sources;
+    const lastSrc = sources[sources.length - 1];
+    lastSrc.onended = () => {
+      if (token === this.activePlaybackToken) {
+        this.activeSources = [];
+        this.setStatus({ mode: 'ready' });
       }
-    }
-
-    // Only use browser robot fallback when GEMINI_API_KEY is genuinely not configured yet
-    this.speakBrowserFallback(text, mood);
-  }
-
-  private playAudioUrl(url: string) {
-    try {
-      const audio = new Audio(url);
-      audio.volume = 1;
-      this.currentAudio = audio;
-      audio
-        .play()
-        .then(() => {
-          if (this.status.mode === 'autoplay-blocked') {
-            this.setStatus({ mode: 'ai-live', model: this.status.model });
-          }
-        })
-        .catch((err: unknown) => {
-          const name = (err as Error)?.name || '';
-          if (name === 'NotAllowedError') {
-            this.pendingUnlockUrl = url;
-            this.setStatus({
-              mode: 'autoplay-blocked',
-              detail: 'Click anywhere or click Santa to unlock audio',
-              model: this.status.model,
-            });
-          } else {
-            console.error('[Santa Audio Playback Error]', err);
-            this.setStatus({ mode: 'ai-error', detail: `Audio playback failed: ${name || 'unknown'}` });
-          }
-        });
-    } catch (err) {
-      console.error('[Santa Audio Error]', err);
-    }
-  }
-
-  private speakBrowserFallback(text: string, mood: SantaMood) {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-    try {
-      window.speechSynthesis.cancel();
-      const utter = new SpeechSynthesisUtterance(text);
-      if (!this.cachedBrowserVoice) this.loadBrowserVoice();
-      if (this.cachedBrowserVoice) utter.voice = this.cachedBrowserVoice;
-      utter.pitch = mood === 'dramatic' ? 0.72 : 0.78;
-      utter.rate = mood === 'urgent' ? 1.1 : 0.96;
-      utter.volume = 1;
-      window.speechSynthesis.speak(utter);
-    } catch {
-      // ignore
-    }
+    };
   }
 
   stop() {
-    if (this.activeAbort) {
-      this.activeAbort.abort();
-      this.activeAbort = null;
+    this.activePlaybackToken++;
+    this.pendingUnlockClips = null;
+    for (const src of this.activeSources) {
+      try {
+        src.onended = null;
+        src.stop();
+      } catch {
+        // already stopped
+      }
     }
-    this.pendingUnlockUrl = null;
-    if (this.currentAudio) {
-      this.currentAudio.pause();
-      this.currentAudio.currentTime = 0;
-      this.currentAudio = null;
-    }
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
+    this.activeSources = [];
+    if (this.status.mode === 'speaking') {
+      this.setStatus({ mode: 'ready' });
     }
   }
 }

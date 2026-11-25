@@ -34,6 +34,7 @@ import {
   shuffleArray,
   swapPlayerGifts,
 } from '../shared/logic';
+import { playerClipId } from '../shared/santaClips';
 import type {
   BonusCardId,
   ChaosEventId,
@@ -100,7 +101,8 @@ export class GameRoom extends DurableObject {
         eventLog: ['🎄 Room created! Scan the QR code or enter the 4-digit code to join.'],
         santaSpeech: {
           id: this.speechCounter++,
-          text: 'Ho ho ho! Welcome to the White Elephant Party! Grab your phones, scan the screen, and take your seats in the circle!',
+          text: 'Welcome to the White Elephant Party! Grab your phones, scan the screen, and take your seats in the circle!',
+          clips: ['lobby-welcome'],
           mood: 'jolly',
           timestamp: Date.now(),
         },
@@ -183,11 +185,25 @@ export class GameRoom extends DurableObject {
     this.stateData.eventLog = [text, ...this.stateData.eventLog].slice(0, 30);
   }
 
-  private saySanta(text: string, mood: 'jolly' | 'dramatic' | 'urgent' | 'celebrate' = 'jolly') {
+  private nextPlayerNumber(): number {
+    const st = this.stateData!;
+    const used = new Set(Object.values(st.players).map((p) => p.playerNumber));
+    for (let n = 1; n <= 30; n++) {
+      if (!used.has(n)) return n;
+    }
+    return Math.min(30, st.seatOrder.length + 1);
+  }
+
+  private saySanta(
+    text: string,
+    mood: 'jolly' | 'dramatic' | 'urgent' | 'celebrate' = 'jolly',
+    clips?: string[]
+  ) {
     if (!this.stateData) return;
     this.stateData.santaSpeech = {
       id: this.speechCounter++,
       text,
+      clips,
       mood,
       timestamp: Date.now(),
     };
@@ -290,8 +306,10 @@ export class GameRoom extends DurableObject {
       ribbonColor: wrap.ribbon,
       labelNumber: idx + 1,
     };
+    const playerNumber = this.nextPlayerNumber();
     st.players[playerId] = {
       id: playerId,
+      playerNumber,
       name,
       avatar: AVATARS[(idx + 2) % AVATARS.length],
       color: PLAYER_COLORS[idx % PLAYER_COLORS.length],
@@ -308,7 +326,7 @@ export class GameRoom extends DurableObject {
       peekedGiftIds: [],
     };
     st.seatOrder.push(playerId);
-    this.logEvent(`🤖 Bot ${name} joined the circle for testing.`);
+    this.logEvent(`🤖 Bot P${playerNumber} ${name} joined the circle for testing.`);
   }
 
   private handleMessage(conn: ClientConn, msg: ClientMessage) {
@@ -365,8 +383,10 @@ export class GameRoom extends DurableObject {
           ribbonColor: wrap.ribbon,
           labelNumber: idx + 1,
         };
+        const playerNumber = this.nextPlayerNumber();
         st.players[playerId] = {
           id: playerId,
+          playerNumber,
           name: cleanName,
           avatar: msg.avatar || AVATARS[idx % AVATARS.length],
           color: PLAYER_COLORS[idx % PLAYER_COLORS.length],
@@ -389,8 +409,12 @@ export class GameRoom extends DurableObject {
         conn.role = 'player';
         conn.playerId = playerId;
 
-        this.logEvent(`🎁 ${cleanName} joined the circle with a wrapped gift!`);
-        this.saySanta(`Ho ho ho! ${cleanName} just pulled up a chair to the gift circle!`, 'jolly');
+        this.logEvent(`🎁 Player ${playerNumber} (${cleanName}) joined the circle with a wrapped gift!`);
+        this.saySanta(
+          `Player ${playerNumber} (${cleanName}) just pulled up a chair to the gift circle!`,
+          'jolly',
+          [playerClipId(playerNumber), 'player-joined']
+        );
         this.sendTo(conn.ws, { type: 'joined', playerId, state: st });
         this.broadcastState();
         return;
@@ -434,8 +458,10 @@ export class GameRoom extends DurableObject {
             ribbonColor: wrap.ribbon,
             labelNumber: idx + 1,
           };
+          const playerNumber = this.nextPlayerNumber();
           st.players[playerId] = {
             id: playerId,
+            playerNumber,
             name: cleanName,
             avatar: msg.avatar || '🎅',
             color: PLAYER_COLORS[idx % PLAYER_COLORS.length],
@@ -459,7 +485,11 @@ export class GameRoom extends DurableObject {
         for (let i = currentBots; i < desiredBots; i++) {
           this.spawnBot();
         }
-        this.saySanta('Welcome to the Holiday Mini-Game Arcade! Pick any of the 19 games to practice solo or challenge friends!', 'jolly');
+        this.saySanta(
+          'Welcome to the Holiday Mini-Game Arcade! Pick any of the 19 games to practice solo or challenge friends!',
+          'jolly',
+          ['arcade-welcome']
+        );
         this.sendTo(conn.ws, { type: 'joined', playerId: conn.playerId, state: st });
         this.broadcastState();
         return;
@@ -544,7 +574,11 @@ export class GameRoom extends DurableObject {
       case 'lock-seating': {
         st.seatingLocked = msg.locked;
         if (msg.locked) {
-          this.saySanta('Seating circle is locked in! Check your neighbors, because gifts are about to fly!', 'jolly');
+          this.saySanta(
+            'Seating circle is locked in! Check your neighbors, because gifts are about to fly!',
+            'jolly',
+            ['seats-locked']
+          );
         }
         this.broadcastState();
         return;
@@ -733,7 +767,11 @@ export class GameRoom extends DurableObject {
             st.continueGate.pausedRemainingMs = Math.max(2000, st.continueGate.autoAdvanceAt - Date.now());
           }
           this.logEvent(`⏸ ${actor.name} paused the game.`);
-          this.saySanta(`Hold the sleigh! ${actor.name} paused the game!`, 'jolly');
+          this.saySanta(
+            `Hold the sleigh! Player ${actor.playerNumber} (${actor.name}) paused the game!`,
+            'jolly',
+            [playerClipId(actor.playerNumber), 'game-paused']
+          );
         } else {
           st.pausedBy = null;
           if (st.continueGate && this.onContinueCallback) {
@@ -745,7 +783,11 @@ export class GameRoom extends DurableObject {
             }, rem);
           }
           this.logEvent(`▶️ ${actor.name} resumed the game!`);
-          this.saySanta(`Ho ho ho! ${actor.name} resumed the party — let’s keep going!`, 'jolly');
+          this.saySanta(
+            `Player ${actor.playerNumber} (${actor.name}) resumed the party — let's keep going!`,
+            'jolly',
+            [playerClipId(actor.playerNumber), 'game-resumed']
+          );
         }
         this.broadcastState();
         return;
@@ -762,7 +804,11 @@ export class GameRoom extends DurableObject {
         st.chaos.applied = true;
         const durLabel = lockRounds === 1 ? 'the rest of this round' : 'the next 2 rounds';
         this.logEvent(`🔒 ${target.name}'s seat is PADLOCKED for ${durLabel}!`);
-        this.saySanta(`Clang! ${target.name}'s gift is padlocked tight for ${durLabel}! Nobody can touch it!`, 'dramatic');
+        this.saySanta(
+          `Clang! Player ${target.playerNumber} (${target.name})'s gift is padlocked tight for ${durLabel}! Nobody can touch it!`,
+          'dramatic',
+          [playerClipId(target.playerNumber), lockRounds === 1 ? 'chaos-padlock-done-1' : 'chaos-padlock-done-2']
+        );
         this.startContinueGate(
           `${target.name}'s gift is Padlocked! Tap Continue when ready.`,
           'Continue →',
@@ -887,7 +933,12 @@ export class GameRoom extends DurableObject {
           mg.finished[conn.playerId] = true;
           mg.scores[conn.playerId] = -9999;
           mg.statusText[conn.playerId] = 'FALSE START! ❌';
-          this.saySanta(`Whoa! ${st.players[conn.playerId].name} flinched on red! Disqualified!`, 'dramatic');
+          const flincher = st.players[conn.playerId];
+          this.saySanta(
+            `Whoa! Player ${flincher.playerNumber} (${flincher.name}) flinched on red! Disqualified!`,
+            'dramatic',
+            [playerClipId(flincher.playerNumber), 'mg-false-start']
+          );
         } else {
           const reaction = Math.max(1, now - greenAt);
           mg.quickDrawReactionMs = { ...(mg.quickDrawReactionMs || {}), [conn.playerId]: reaction };
@@ -960,7 +1011,12 @@ export class GameRoom extends DurableObject {
         def.cutWireIndex = msg.wireIndex;
         if (msg.wireIndex === def.correctWireIndex) {
           def.defused = true;
-          this.saySanta(`PHEW! ${st.players[def.holderId].name} snipped the right wire and defused the holiday bomb!`, 'celebrate');
+          const holder = st.players[def.holderId];
+          this.saySanta(
+            `Phew! Player ${holder.playerNumber} (${holder.name}) snipped the right wire and defused the holiday bomb!`,
+            'celebrate',
+            [playerClipId(holder.playerNumber), 'mg-defused']
+          );
           this.resolveMiniGame(def.holderId);
         } else {
           this.triggerDefuseExplosion();
@@ -1022,11 +1078,19 @@ export class GameRoom extends DurableObject {
           this.triggerSwapAnim([[winner.id, msg.targetId]], `${winner.name} stole ${st.players[msg.targetId].name}'s gift!`);
           st.reward.summary = `${winner.name} STOLE ${st.players[msg.targetId].name}'s gift! Both locked for this round? No — ${winner.name}'s gift is locked for the rest of Round ${st.currentRound}!`;
           this.logEvent(`🎁 ${winner.name} stole ${st.players[msg.targetId].name}'s gift!`);
-          this.saySanta(`Ho ho ho! ${winner.name} takes ${st.players[msg.targetId].name}'s gift and locks it down for the rest of the round!`, 'celebrate');
+          this.saySanta(
+            `Player ${winner.playerNumber} (${winner.name}) takes ${st.players[msg.targetId].name}'s gift and locks it down for the rest of the round!`,
+            'celebrate',
+            [playerClipId(winner.playerNumber), 'reward-stole']
+          );
         } else {
           st.reward.summary = `${winner.name} chose to KEEP their current gift — now locked for the rest of Round ${st.currentRound}!`;
           this.logEvent(`🛡️ ${winner.name} kept their gift and locked it for the round!`);
-          this.saySanta(`${winner.name} loves what they're holding! Their gift is locked tight for the rest of the round!`, 'jolly');
+          this.saySanta(
+            `Player ${winner.playerNumber} (${winner.name}) loves what they're holding! Their gift is locked tight for the rest of the round!`,
+            'jolly',
+            [playerClipId(winner.playerNumber), 'reward-kept']
+          );
         }
         winner.roundLocked = true;
         st.reward.resolved = true;
@@ -1049,7 +1113,11 @@ export class GameRoom extends DurableObject {
           this.triggerSwapAnim([[winner.id, msg.targetA]], `${winner.name} stole ${st.players[msg.targetA].name}'s gift!`);
           st.reward.summary = `${winner.name} STOLE ${st.players[msg.targetA].name}'s gift! (Brawl gifts stay unlocked!)`;
           this.logEvent(`🏆 Brawl Winner ${winner.name} stole ${st.players[msg.targetA].name}'s gift!`);
-          this.saySanta(`Brawl victory! ${winner.name} snatches ${st.players[msg.targetA].name}'s gift! Remember, brawl gifts stay unlocked!`, 'celebrate');
+          this.saySanta(
+            `Brawl victory! Player ${winner.playerNumber} (${winner.name}) snatches ${st.players[msg.targetA].name}'s gift! Remember, brawl gifts stay unlocked!`,
+            'celebrate',
+            [playerClipId(winner.playerNumber), 'reward-brawl-stole']
+          );
         } else if (
           msg.action === 'swap' &&
           msg.targetB &&
@@ -1061,7 +1129,11 @@ export class GameRoom extends DurableObject {
           this.triggerSwapAnim([[msg.targetA, msg.targetB]], `${winner.name} forced a swap!`);
           st.reward.summary = `${winner.name} forced ${st.players[msg.targetA].name} & ${st.players[msg.targetB].name} to SWAP gifts!`;
           this.logEvent(`🔀 Brawl Winner ${winner.name} forced ${st.players[msg.targetA].name} & ${st.players[msg.targetB].name} to swap!`);
-          this.saySanta(`Mischievous! ${winner.name} forces ${st.players[msg.targetA].name} and ${st.players[msg.targetB].name} to swap gifts!`, 'celebrate');
+          this.saySanta(
+            `Mischievous! Player ${winner.playerNumber} (${winner.name}) forces ${st.players[msg.targetA].name} and ${st.players[msg.targetB].name} to swap gifts!`,
+            'celebrate',
+            [playerClipId(winner.playerNumber), 'reward-brawl-swap']
+          );
         }
         st.reward.resolved = true;
         this.startContinueGate(
@@ -1103,6 +1175,7 @@ export class GameRoom extends DurableObject {
             };
             fresh.players[p.id] = {
               ...p,
+              playerNumber: idx + 1,
               giftId,
               padlockRoundsLeft: 0,
               roundLocked: false,
@@ -1173,8 +1246,9 @@ export class GameRoom extends DurableObject {
       st.reward = null;
       this.logEvent('🎉 ALL ROUNDS COMPLETE! Time for the Big Gift Reveal!');
       this.saySanta(
-        'Ho ho ho! The final bell has rung! Everybody grab the wrapped gift in your lap... three, two, one... UNWRAP YOUR PRESENTS!',
-        'celebrate'
+        'The final bell has rung! Everybody grab the wrapped gift in your lap... three, two, one... UNWRAP YOUR PRESENTS!',
+        'celebrate',
+        ['big-reveal']
       );
       this.broadcastState();
       return;
@@ -1210,12 +1284,28 @@ export class GameRoom extends DurableObject {
 
     st.phase = 'round-intro';
     this.logEvent(`🔔 Round ${st.currentRound} of ${st.totalRounds}: ${roundTitle}`);
-    this.saySanta(
-      `Ho ho ho! Welcome to Round ${st.currentRound} of ${st.totalRounds}: ${roundTitle}${
-        peekIds.length > 0 ? ' Keep an eye on your phones — secret peek pings are going out!' : ''
-      }`,
-      st.roundType === 'finale' ? 'dramatic' : 'jolly'
-    );
+    if (st.currentRound === 1) {
+      // The ONLY "Ho, ho, ho!" in the entire game — right when the party starts!
+      this.saySanta(
+        `Ho, ho, ho! Merry Christmas! Welcome to Round 1 of ${st.totalRounds}: ${roundTitle}`,
+        'jolly',
+        ['game-start-hohoho']
+      );
+    } else {
+      const roundClip =
+        st.roundType === 'shuffle'
+          ? 'round-shuffle'
+          : st.roundType === 'middle'
+            ? 'round-middle'
+            : 'round-finale';
+      this.saySanta(
+        `Round ${st.currentRound} of ${st.totalRounds}: ${roundTitle}${
+          peekIds.length > 0 ? ' Keep an eye on your phones — secret peek pings are going out!' : ''
+        }`,
+        st.roundType === 'finale' ? 'dramatic' : 'jolly',
+        [roundClip]
+      );
+    }
     this.startContinueGate(
       `Round ${st.currentRound} is starting! Tap Continue on your phone when ready.`,
       `Start Round ${st.currentRound} →`,
@@ -1243,8 +1333,9 @@ export class GameRoom extends DurableObject {
     st.phase = 'bonus-deal';
     this.logEvent('🃏 BONUS CARDS DEALT! Every player received one secret single-use power-up!');
     this.saySanta(
-      'Ho ho ho! Mini-games are now unlocked, and I just slipped ONE secret Bonus Card onto every phone! Save it for the perfect moment!',
-      'celebrate'
+      'Mini-games are now unlocked, and every player just received one secret Bonus Card on their phone! Save it for the perfect moment!',
+      'celebrate',
+      ['bonus-deal']
     );
     this.startContinueGate(
       'Check your secret Bonus Card on your phone! Tap Continue when ready.',
@@ -1366,7 +1457,8 @@ export class GameRoom extends DurableObject {
       };
       this.saySanta(
         `All aboard the Conveyor Belt! Pass your gifts ${steps} ${steps === 1 ? 'seat' : 'seats'} to the ${direction}! Check your phones for who gets your present!`,
-        'jolly'
+        'jolly',
+        [`chaos-conveyor-${direction}-${Math.min(3, Math.max(1, steps))}`]
       );
       this.logEvent(`${meta.emoji} Chaos Event: ${meta.name}`);
       this.startContinueGate(
@@ -1389,7 +1481,11 @@ export class GameRoom extends DurableObject {
         sitOutPlayerId,
         applied: false,
       };
-      this.saySanta('Cross-Fire! Look straight across the room and trade presents with your paired partner!', 'dramatic');
+      this.saySanta(
+        'Cross-Fire! Look straight across the room and trade presents with your paired partner!',
+        'dramatic',
+        ['chaos-crossfire']
+      );
       this.logEvent(`${meta.emoji} Chaos Event: ${meta.name}`);
       this.startContinueGate(
         'Trade gifts with your Cross-Fire partner! Tap Continue once swapped.',
@@ -1409,7 +1505,11 @@ export class GameRoom extends DurableObject {
         reportedSwaps: [],
         applied: false,
       };
-      this.saySanta(`Unique Gift Swap! ${pivotPrompt} Tap who you traded with on your phone!`, 'jolly');
+      this.saySanta(
+        `Unique Gift Swap! ${pivotPrompt} Tap who you traded with on your phone!`,
+        'jolly',
+        ['chaos-unique-swap']
+      );
       this.logEvent(`${meta.emoji} Chaos Event: ${meta.name}`);
       this.startContinueGate(
         'Standing players: trade gifts & tap your partner in the circle, then tap Continue!',
@@ -1434,7 +1534,11 @@ export class GameRoom extends DurableObject {
         bombSwapPairs: [],
         applied: false,
       };
-      this.saySanta(`Hot Potato! ${actor.name} has the holiday bomb! Pass it fast before it blows!`, 'urgent');
+      this.saySanta(
+        `Hot Potato! Player ${actor.playerNumber} (${actor.name}) has the holiday bomb! Pass it fast before it blows!`,
+        'urgent',
+        [playerClipId(actor.playerNumber), 'chaos-hot-potato']
+      );
       this.startHotPotatoLoop();
     } else if (eventId === 'padlock') {
       const lockRounds = st.roundType === 'shuffle' ? 1 : 2;
@@ -1447,7 +1551,11 @@ export class GameRoom extends DurableObject {
         padlockTargetId: null,
         applied: false,
       };
-      this.saySanta(`Padlock power! ${actor.name}, pick any gift in the circle to lock down for ${durLabel}!`, 'dramatic');
+      this.saySanta(
+        `Padlock power! Player ${actor.playerNumber} (${actor.name}), pick any gift in the circle to lock down for ${durLabel}!`,
+        'dramatic',
+        [playerClipId(actor.playerNumber), lockRounds === 1 ? 'chaos-padlock-pick-1' : 'chaos-padlock-pick-2']
+      );
       if (actor.isBot) {
         this.botTimer = setTimeout(() => {
           if (st.phase === 'chaos' && st.chaos?.eventId === 'padlock' && !st.chaos.applied) {
@@ -1534,7 +1642,11 @@ export class GameRoom extends DurableObject {
     st.chaos.bombSwapPairs = swapPairs;
     const names = blownUp.map((id) => st.players[id]?.name).join(', ');
     this.logEvent(`💥 BOOM! Hot Potato exploded on ${names}!`);
-    this.saySanta(`KABOOM! ${names} got caught in the blast! Check your phones for your mandatory gift swaps!`, 'dramatic');
+    this.saySanta(
+      `KABOOM! ${names} got caught in the blast! Check your phones for your mandatory gift swaps!`,
+      'dramatic',
+      ['chaos-hot-potato-boom']
+    );
     this.startContinueGate(
       'Execute the Hot Potato blast swaps! Tap Continue once swapped.',
       '✅ Swaps Done — Continue',
@@ -1595,7 +1707,11 @@ export class GameRoom extends DurableObject {
     st.activePlayerId = attackerId;
     const attacker = st.players[attackerId];
     this.logEvent(`⚔️ ${attacker.name} gets to challenge someone to a 1v1 Steal Mini-Game!`);
-    this.saySanta(`Ho ho ho! ${attacker.name}, you've got a 1-versus-1 Steal Challenge! Pick your opponent on your phone!`, 'dramatic');
+    this.saySanta(
+      `Player ${attacker.playerNumber} (${attacker.name}), you've got a 1-versus-1 Steal Challenge! Pick your opponent on your phone!`,
+      'dramatic',
+      [playerClipId(attacker.playerNumber), 'challenge-1v1']
+    );
     this.broadcastState();
 
     if (attacker.isBot) {
@@ -1658,9 +1774,20 @@ export class GameRoom extends DurableObject {
 
     const names = finalParticipants.map((id) => st.players[id]?.name).join(' vs ');
     this.logEvent(`${meta.emoji} ${mode === 'brawl' ? 'GROUP BRAWL' : '1v1 DUEL'}: ${meta.name} (${names})`);
+    const announceClips =
+      mode === '1v1' && finalParticipants.length === 2
+        ? [
+            playerClipId(st.players[finalParticipants[0]]?.playerNumber || 1),
+            'vs',
+            playerClipId(st.players[finalParticipants[1]]?.playerNumber || 2),
+            `mg-${gameId}`,
+            'announce-duel',
+          ]
+        : [`mg-${gameId}`, mode === 'brawl' ? 'announce-brawl' : 'announce-duel'];
     this.saySanta(
       `${mode === 'brawl' ? 'Group Brawl alert!' : 'Duel time!'} ${names} will battle in ${meta.name}! Seven seconds on the clock — play a Bonus Card now if you dare!`,
-      'dramatic'
+      'dramatic',
+      announceClips
     );
     this.broadcastState();
 
@@ -1695,7 +1822,11 @@ export class GameRoom extends DurableObject {
       player.bonusCardUsed = true;
       player.groupAvoidPingsLeft = 2;
       this.logEvent(`🛡️ ${player.name} activated GROUP AVOID (immune to Group Brawls for 2 pings)!`);
-      this.saySanta(`${player.name} just popped Group Avoid! They're safe from Group Brawls for the next two turns!`, 'jolly');
+      this.saySanta(
+        `Player ${player.playerNumber} (${player.name}) just popped Group Avoid! They're safe from Group Brawls for the next two turns!`,
+        'jolly',
+        [playerClipId(player.playerNumber), 'card-group-avoid']
+      );
       this.broadcastState();
       return;
     }
@@ -1712,7 +1843,11 @@ export class GameRoom extends DurableObject {
       const targetName = st.players[targetPlayerId].name;
       ann.historyLog.push(`➕ ${player.name} played ADD PLAYER and dragged ${targetName} into the match!`);
       this.logEvent(`➕ ${player.name} dragged ${targetName} into ${MINI_GAMES[ann.gameId].name}!`);
-      this.saySanta(`Plot twist! ${player.name} played Add Player and dragged ${targetName} right into the showdown!`, 'dramatic');
+      this.saySanta(
+        `Plot twist! Player ${player.playerNumber} (${player.name}) played Add Player and dragged ${targetName} right into the showdown!`,
+        'dramatic',
+        [playerClipId(player.playerNumber), 'card-add-player']
+      );
     } else if (cardId === 're-roll') {
       player.bonusCardUsed = true;
       const pool = (ann.mode === 'brawl' ? BRAWL_GAME_IDS : HEAD_TO_HEAD_IDS).filter((id) => id !== ann.gameId);
@@ -1720,7 +1855,11 @@ export class GameRoom extends DurableObject {
       const meta = MINI_GAMES[ann.gameId];
       ann.historyLog.push(`🎲 ${player.name} played RE-ROLL! New game: ${meta.name}!`);
       this.logEvent(`🎲 ${player.name} re-rolled the mini-game to ${meta.name}!`);
-      this.saySanta(`Shake it up! ${player.name} played Re-Roll! We are now playing ${meta.name}!`, 'dramatic');
+      this.saySanta(
+        `Shake it up! Player ${player.playerNumber} (${player.name}) played Re-Roll! We are now playing ${meta.name}!`,
+        'dramatic',
+        [playerClipId(player.playerNumber), 'card-reroll', `mg-${ann.gameId}`]
+      );
     } else if (cardId === 'pick-game') {
       if (!chosenGameId || !MINI_GAMES[chosenGameId]) return;
       player.bonusCardUsed = true;
@@ -1728,7 +1867,11 @@ export class GameRoom extends DurableObject {
       const meta = MINI_GAMES[chosenGameId];
       ann.historyLog.push(`🎯 ${player.name} played PICK THE GAME and chose ${meta.name}!`);
       this.logEvent(`🎯 ${player.name} hand-picked ${meta.name}!`);
-      this.saySanta(`Power move! ${player.name} used Pick the Game! Get ready for ${meta.name}!`, 'dramatic');
+      this.saySanta(
+        `Power move! Player ${player.playerNumber} (${player.name}) used Pick the Game! Get ready for ${meta.name}!`,
+        'dramatic',
+        [playerClipId(player.playerNumber), 'card-pick-game', `mg-${chosenGameId}`]
+      );
     } else if (cardId === 'saboteur') {
       player.bonusCardUsed = true;
       const eff = pickRandom(SABOTEUR_EFFECTS);
@@ -1737,7 +1880,11 @@ export class GameRoom extends DurableObject {
       const effLabel = eff === 'shrink' ? 'Shrinking Buttons' : eff === 'invert' ? 'Inverted Colors' : 'Screen Wobble';
       ann.historyLog.push(`🧨 ${player.name} played THE SABOTEUR (${effLabel} for 5s)!`);
       this.logEvent(`🧨 ${player.name} unleashed THE SABOTEUR (${effLabel})!`);
-      this.saySanta(`Naughty list alert! ${player.name} unleashed The Saboteur! Everyone else gets hit with ${effLabel} for five seconds!`, 'urgent');
+      this.saySanta(
+        `Naughty list alert! Player ${player.playerNumber} (${player.name}) unleashed The Saboteur! Everyone else gets hit with ${effLabel} for five seconds!`,
+        'urgent',
+        [playerClipId(player.playerNumber), 'card-saboteur']
+      );
     }
 
     ann.pausedByPlayerId = null;
@@ -1846,7 +1993,7 @@ export class GameRoom extends DurableObject {
     st.phase = 'minigame';
     st.miniGame = mg;
     st.announcement = null;
-    this.saySanta(`Go! ${meta.name} has begun! ${meta.tagline}`, 'jolly');
+    this.saySanta(`Go! ${meta.name} has begun! ${meta.tagline}`, 'jolly', [`mg-${ann.gameId}`, 'mg-go']);
     this.broadcastState();
 
     // Start bots + game loop timers
@@ -2066,7 +2213,11 @@ export class GameRoom extends DurableObject {
     if (!mg || mg.stage === 'voting') return;
     mg.stage = 'voting';
     mg.endsAt = Date.now() + 20000;
-    this.saySanta('Time is up! Everybody look at the TV and vote for the winner on your phone!', 'jolly');
+    this.saySanta(
+      'Time is up! Everybody look at the TV and vote for the winner on your phone!',
+      'jolly',
+      ['mg-vote']
+    );
 
     // Bots cast votes after 1.5s
     setTimeout(() => {
@@ -2093,7 +2244,8 @@ export class GameRoom extends DurableObject {
     this.logEvent('💥 BOOM! The Defuse bomb exploded! Secret gift swap picks begin!');
     this.saySanta(
       'KABOOM! The holiday bomb exploded! All three players: secretly tap which of the other two players’ gifts you want on your phone!',
-      'urgent'
+      'urgent',
+      ['mg-defuse-boom']
     );
     this.broadcastState();
 
@@ -2135,7 +2287,11 @@ export class GameRoom extends DurableObject {
       def.explosionStage = 'done';
       this.triggerSwapAnim(pairs, 'Defuse Explosion Gift Rotation!');
       this.logEvent('💥 All 3 players picked unique gifts — instant 3-way swap executed!');
-      this.saySanta('Clean sweep! All three players picked different gifts — swap right now!', 'celebrate');
+      this.saySanta(
+        'Clean sweep! All three players picked different gifts — swap right now!',
+        'celebrate',
+        ['mg-defuse-sweep']
+      );
       if (!st.practiceMode) {
         setTimeout(() => this.finishTurn(), 2500);
       }
@@ -2153,7 +2309,11 @@ export class GameRoom extends DurableObject {
     def.tiedPlayerIds = Array.from(new Set(tied));
     def.explosionStage = 'dice-tiebreak';
     def.diceRolls = {};
-    this.saySanta('It’s a tie for the same gift! Tied players — SHAKE YOUR PHONES to roll two virtual dice! Highest roll gets first pick!', 'dramatic');
+    this.saySanta(
+      'It’s a tie for the same gift! Tied players — SHAKE YOUR PHONES to roll two virtual dice! Highest roll gets first pick!',
+      'dramatic',
+      ['mg-defuse-tie']
+    );
 
     // Bots roll dice
     setTimeout(() => {
@@ -2186,7 +2346,12 @@ export class GameRoom extends DurableObject {
     def.remainingTargets = [...mg.participantIds];
     def.activeClaimerId = def.claimOrder[0];
 
-    this.saySanta(`${st.players[def.activeClaimerId].name} rolled highest and gets FIRST PICK!`, 'celebrate');
+    const firstClaimer = st.players[def.activeClaimerId];
+    this.saySanta(
+      `Player ${firstClaimer.playerNumber} (${firstClaimer.name}) rolled highest and gets FIRST PICK!`,
+      'celebrate',
+      [playerClipId(firstClaimer.playerNumber), 'mg-defuse-first']
+    );
     this.maybeAutoBotDefuseClaim();
   }
 
@@ -2323,9 +2488,10 @@ export class GameRoom extends DurableObject {
     this.logEvent(`🏆 ${winner.name} won ${MINI_GAMES[mg.gameId].name}!`);
     this.saySanta(
       st.practiceMode
-        ? `Ho ho ho! ${winner.name} wins ${MINI_GAMES[mg.gameId].name}! Ready for another round?`
-        : `Ho ho ho! ${winner.name} wins ${MINI_GAMES[mg.gameId].name}! Choose your gift reward on your phone!`,
-      'celebrate'
+        ? `Player ${winner.playerNumber} (${winner.name}) wins ${MINI_GAMES[mg.gameId].name}! Ready for another round?`
+        : `Player ${winner.playerNumber} (${winner.name}) wins ${MINI_GAMES[mg.gameId].name}! Choose your gift reward on your phone!`,
+      'celebrate',
+      [playerClipId(winner.playerNumber), st.practiceMode ? 'wins-practice' : 'wins-game']
     );
     this.broadcastState();
 

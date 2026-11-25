@@ -274,8 +274,11 @@ export function PlayerController({ initialRoomCode, onExit }: PlayerControllerPr
           <PlayerAvatar avatar={me.avatar} size="md" />
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
+              <span className="rounded-md bg-red-600/80 border border-amber-200/70 px-1.5 py-0.5 text-[10px] font-extrabold text-white shrink-0">
+                P{me.playerNumber || state.seatOrder.indexOf(me.id) + 1}
+              </span>
               <span className="font-extrabold text-sm text-white truncate">{me.name}</span>
-              <span className={`h-2 w-2 rounded-full ${connected ? 'bg-emerald-400' : 'bg-rose-500'}`} />
+              <span className={`h-2 w-2 rounded-full shrink-0 ${connected ? 'bg-emerald-400' : 'bg-rose-500'}`} />
             </div>
             {myGift && (
               <div className="text-[11px] font-semibold text-amber-200 truncate flex items-center gap-1">

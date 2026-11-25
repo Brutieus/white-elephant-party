@@ -43,7 +43,7 @@ export function HostScreen({ roomCode, onExit }: HostScreenProps) {
   const [qrUrl, setQrUrl] = useState<string>('');
   const [sfxEnabled, setSfxEnabled] = useState(true);
   const [santaEnabled, setSantaEnabled] = useState(true);
-  const [santaStatus, setSantaStatus] = useState<SantaVoiceStatus>({ mode: 'checking' });
+  const [santaStatus, setSantaStatus] = useState<SantaVoiceStatus>({ mode: 'ready' });
   const [errorToast, setErrorToast] = useState<string | null>(null);
   const [gateSecsLeft, setGateSecsLeft] = useState(0);
   const [bombHoldPct, setBombHoldPct] = useState(0);
@@ -55,9 +55,7 @@ export function HostScreen({ roomCode, onExit }: HostScreenProps) {
   const joinUrl = `${window.location.origin}/?mode=join&room=${roomCode}`;
 
   useEffect(() => {
-    const unsub = santaVoice.onStatusChange(setSantaStatus);
-    void santaVoice.checkStatus();
-    return unsub;
+    return santaVoice.onStatusChange(setSantaStatus);
   }, []);
 
   useEffect(() => {
@@ -136,7 +134,12 @@ export function HostScreen({ roomCode, onExit }: HostScreenProps) {
   useEffect(() => {
     if (!state) return;
     if (state.santaSpeech && santaEnabled) {
-      santaVoice.speak(state.santaSpeech.id, state.santaSpeech.text, state.santaSpeech.mood);
+      santaVoice.speak(
+        state.santaSpeech.id,
+        state.santaSpeech.text,
+        state.santaSpeech.mood,
+        state.santaSpeech.clips
+      );
     }
     if (state.phase !== prevPhaseRef.current) {
       if (state.phase === 'round-intro' || state.phase === 'bonus-deal') sfx.jingleChime();
@@ -166,7 +169,7 @@ export function HostScreen({ roomCode, onExit }: HostScreenProps) {
     setSantaEnabled(next);
     santaVoice.enabled = next;
     if (!next) santaVoice.stop();
-    else santaVoice.speakNow('Ho ho ho! Santa is back on the microphone!', 'jolly');
+    else void santaVoice.playClips(['mic-back']);
   };
 
   if (!state) {
@@ -725,7 +728,9 @@ export function HostScreen({ roomCode, onExit }: HostScreenProps) {
                         key={pid}
                         className="flex items-center gap-2 rounded-xl bg-white/5 border border-white/10 px-2.5 py-1.5"
                       >
-                        <span className="text-[10px] font-bold text-amber-300/70 w-3.5">{idx + 1}.</span>
+                        <span className="text-[10px] font-extrabold text-amber-300/90 w-6 shrink-0">
+                          P{p.playerNumber || idx + 1}
+                        </span>
                         <PlayerAvatar avatar={p.avatar} size="xs" />
                         <div className="min-w-0 flex-1">
                           <div className="text-[11px] font-extrabold text-white truncate flex items-center gap-1">
@@ -768,7 +773,11 @@ export function HostScreen({ roomCode, onExit }: HostScreenProps) {
         {/* Santa Live Caption */}
         <div className="flex items-center gap-3 min-w-0 flex-1">
           <button
-            onClick={() => state.santaSpeech && santaVoice.speakNow(state.santaSpeech.text, state.santaSpeech.mood)}
+            onClick={() =>
+              state.santaSpeech?.clips?.length
+                ? void santaVoice.playClips(state.santaSpeech.clips)
+                : void santaVoice.playClips(['mic-back'])
+            }
             title="Replay Santa Voice"
             className="shrink-0 rounded-full p-0.5 bg-gradient-to-b from-amber-200 to-amber-500 shadow hover:scale-105 transition"
           >
@@ -781,14 +790,14 @@ export function HostScreen({ roomCode, onExit }: HostScreenProps) {
           <div className="min-w-0">
             <div className="flex items-center gap-2 text-[9px] font-extrabold uppercase tracking-[0.2em] text-amber-300 leading-none mb-0.5 flex-wrap">
               <span>Santa Claus · Live Announcer</span>
-              {santaStatus.mode === 'ai-live' && (
+              {santaStatus.mode === 'ready' && (
                 <span className="rounded bg-emerald-500/25 border border-emerald-400/50 px-1.5 py-0.5 text-[8px] text-emerald-200">
-                  AI SANTA LIVE
+                  STUDIO SANTA
                 </span>
               )}
-              {santaStatus.mode === 'synthesizing' && (
+              {santaStatus.mode === 'speaking' && (
                 <span className="rounded bg-sky-500/25 border border-sky-400/50 px-1.5 py-0.5 text-[8px] text-sky-200 animate-pulse">
-                  SPEAKING AI SANTA...
+                  SPEAKING...
                 </span>
               )}
               {santaStatus.mode === 'autoplay-blocked' && (
@@ -796,25 +805,9 @@ export function HostScreen({ roomCode, onExit }: HostScreenProps) {
                   CLICK SANTA TO UNLOCK AUDIO
                 </span>
               )}
-              {santaStatus.mode === 'no-key' && (
-                <span
-                  title={santaStatus.detail}
-                  className="rounded bg-amber-500/20 border border-amber-300/40 px-1.5 py-0.5 text-[8px] text-amber-200"
-                >
-                  ROBOT FALLBACK · ADD GEMINI_API_KEY IN CLOUDFLARE
-                </span>
-              )}
-              {santaStatus.mode === 'ai-error' && (
-                <span
-                  title={santaStatus.detail}
-                  className="rounded bg-rose-500/30 border border-rose-400/60 px-1.5 py-0.5 text-[8px] text-rose-100 truncate max-w-[340px]"
-                >
-                  AI TTS ERR: {santaStatus.detail || 'Check key/quota'}
-                </span>
-              )}
             </div>
             <p className="text-xs lg:text-sm font-semibold text-amber-50 truncate">
-              "{state.santaSpeech?.text || 'Ho ho ho! Get ready for the next gift swap!'}"
+              "{state.santaSpeech?.text || 'Welcome to the White Elephant Party!'}"
             </p>
           </div>
         </div>

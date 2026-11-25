@@ -68,6 +68,7 @@ export interface Gift {
 
 export interface Player {
   id: string;
+  playerNumber: number; // Permanent 1..30 number for Santa announcements & badges
   name: string;
   avatar: string;
   color: string;
@@ -248,6 +249,7 @@ export interface RewardState {
 export interface SantaSpeech {
   id: number;
   text: string;
+  clips?: string[]; // Ordered static MP3 clip IDs from /audio/santa/<id>.mp3
   mood: 'jolly' | 'dramatic' | 'urgent' | 'celebrate';
   timestamp: number;
 }
