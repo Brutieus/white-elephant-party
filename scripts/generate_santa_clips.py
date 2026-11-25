@@ -6,9 +6,9 @@ ROOT = Path(__file__).resolve().parent.parent
 OUT_DIR = ROOT / "public" / "audio" / "santa"
 OUT_DIR.mkdir(parents=True, exist_ok=True)
 
-# Lively, animated, warm older gentleman game-show host voice with upbeat party pacing!
+# Lively, animated, warm older gentleman game-show host voice with deeper Santa baritone & upbeat pacing!
 VOICE = "en-US-RogerNeural"
-PITCH = "-4Hz"
+PITCH = "-10Hz"
 RATE = "+12%"
 VOLUME = "+10%"
 
@@ -91,7 +91,7 @@ SEM = asyncio.Semaphore(8)
 async def gen_one(clip_id: str, text: str) -> tuple[str, int]:
     out_path = OUT_DIR / f"{clip_id}.mp3"
     is_short = clip_id.startswith("p") and clip_id[1:].isdigit()
-    pitch = "-5Hz" if clip_id == "game-start-hohoho" else PITCH
+    pitch = "-12Hz" if clip_id == "game-start-hohoho" else PITCH
     rate = "+6%" if clip_id == "game-start-hohoho" else ("+16%" if (is_short or clip_id == "vs") else RATE)
     async with SEM:
         for attempt in range(3):

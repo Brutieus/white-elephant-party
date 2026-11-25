@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { motion } from 'framer-motion';
+import { motion, AnimatePresence } from 'framer-motion';
 import { Lock, ArrowRight, Repeat, Sparkles, CheckCircle2 } from 'lucide-react';
 import type { RoomState } from '../../shared/types';
 import { isPlayerPadlocked } from '../../shared/logic';
@@ -34,6 +34,26 @@ export function ChaosOverlay({
   useEffect(() => {
     setPivotSyncedWith(null);
   }, [chaos?.eventId, chaos?.pivotPrompt]);
+
+  // Tactile buzz + warning ping on phone the instant the Hot Potato bomb lands on you!
+  useEffect(() => {
+    if (
+      role === 'player' &&
+      myPlayerId &&
+      chaos?.eventId === 'hot-potato' &&
+      !chaos.bombExploded &&
+      chaos.bombHolderId === myPlayerId
+    ) {
+      sfx.bombTick();
+      if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+        try {
+          navigator.vibrate([90, 40, 90]);
+        } catch {
+          // ignore unsupported vibration
+        }
+      }
+    }
+  }, [role, myPlayerId, chaos?.eventId, chaos?.bombExploded, chaos?.bombHolderId]);
 
   // Hot Potato 2.5s auto-jump visual bar + bomb tick audio on host
   useEffect(() => {
@@ -324,11 +344,6 @@ export function ChaosOverlay({
 
               {role === 'player' && myPlayerId && (
                 <>
-                  {myPlayerId === chaos.bombHolderId && (
-                    <div className="text-xs font-extrabold text-red-200 animate-pulse">
-                      🔥 YOU HAVE THE BOMB! TAP ANY PLAYER IN THE CIRCLE TO PASS IT!
-                    </div>
-                  )}
                   <SeatingCircle
                     state={state}
                     phone
@@ -341,6 +356,38 @@ export function ChaosOverlay({
                     }}
                     centerLabel={myPlayerId === chaos.bombHolderId ? 'TAP TO PASS BOMB!' : 'Watch the Bomb!'}
                   />
+
+                  {/* High-visibility pop-up cue underneath the circle whenever YOU hold the bomb */}
+                  <AnimatePresence>
+                    {myPlayerId === chaos.bombHolderId && (
+                      <motion.div
+                        key="have-bomb-popup"
+                        initial={{ opacity: 0, scale: 0.82, y: 10 }}
+                        animate={{ opacity: 1, scale: [1, 1.04, 1], y: 0 }}
+                        exit={{ opacity: 0, scale: 0.85, y: 8 }}
+                        transition={{
+                          opacity: { duration: 0.16 },
+                          y: { type: 'spring', stiffness: 420, damping: 24 },
+                          scale: { repeat: Infinity, duration: 0.55 },
+                        }}
+                        className="rounded-2xl bg-gradient-to-r from-red-600 via-rose-600 to-red-600 border-2 border-amber-300 px-4 py-3 shadow-[0_0_28px_rgba(239,68,68,0.8)] flex items-center justify-center gap-3"
+                      >
+                        <img
+                          src="/art/bomb-3d.jpg"
+                          alt="Bomb"
+                          className="h-11 w-11 rounded-xl object-cover border-2 border-amber-200 shadow-md shrink-0 animate-bounce"
+                        />
+                        <div className="text-left">
+                          <div className="font-display text-xl font-extrabold text-white leading-tight drop-shadow">
+                            You have the bomb!
+                          </div>
+                          <div className="text-xs font-extrabold text-amber-200">
+                            Tap anyone in the circle above to pass it fast!
+                          </div>
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
                 </>
               )}
             </div>
