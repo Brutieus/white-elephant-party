@@ -67,12 +67,15 @@ export class GameRoom extends DurableObject {
   private tickTimer: ReturnType<typeof setInterval> | null = null;
   private botTimer: ReturnType<typeof setTimeout> | null = null;
   private continueTimer: ReturnType<typeof setTimeout> | null = null;
+  private peekTimer: ReturnType<typeof setTimeout> | null = null;
   private quickDrawTimers: ReturnType<typeof setTimeout>[] = [];
   private onContinueCallback: (() => void) | null = null;
   private usedChaosInRound = new Set<ChaosEventId>();
   private lastChaosId: ChaosEventId | null = null;
   private speechCounter = 1;
   private swapAnimCounter = 1;
+  private gateCounter = 1;
+  private peekCounter = 1;
   private botCounter = 0;
 
   private ensureState(roomCode: string): RoomState {
@@ -83,6 +86,7 @@ export class GameRoom extends DurableObject {
         vipPlayerId: null,
         continueGate: null,
         pausedBy: null,
+        activePeek: null,
         totalRounds: 5,
         currentRound: 0,
         roundType: 'shuffle',
@@ -232,6 +236,10 @@ export class GameRoom extends DurableObject {
       clearTimeout(this.continueTimer);
       this.continueTimer = null;
     }
+    if (this.peekTimer) {
+      clearTimeout(this.peekTimer);
+      this.peekTimer = null;
+    }
     for (const t of this.quickDrawTimers) {
       clearTimeout(t);
     }
@@ -240,7 +248,63 @@ export class GameRoom extends DurableObject {
     if (this.stateData) {
       this.stateData.continueGate = null;
       this.stateData.pausedBy = null;
+      this.stateData.activePeek = null;
     }
+  }
+
+  private isGameFrozen(): boolean {
+    return Boolean(this.stateData?.pausedBy || this.stateData?.activePeek);
+  }
+
+  private freezeContinueGate() {
+    const st = this.stateData;
+    if (!st?.continueGate) return;
+    if (this.continueTimer) {
+      clearTimeout(this.continueTimer);
+      this.continueTimer = null;
+      const rem = Math.max(1500, st.continueGate.autoAdvanceAt - Date.now());
+      st.continueGate.pausedRemainingMs = rem;
+      st.continueGate.remainingMs = rem;
+      st.continueGate.gateId = this.gateCounter++;
+    } else if (st.continueGate.pausedRemainingMs === undefined) {
+      const rem = Math.max(1500, st.continueGate.remainingMs || st.continueGate.durationSec * 1000);
+      st.continueGate.pausedRemainingMs = rem;
+      st.continueGate.remainingMs = rem;
+      st.continueGate.gateId = this.gateCounter++;
+    }
+  }
+
+  private unfreezeContinueGateIfClear() {
+    const st = this.stateData;
+    if (!st || this.isGameFrozen() || !st.continueGate || !this.onContinueCallback) return;
+    if (this.continueTimer) {
+      clearTimeout(this.continueTimer);
+      this.continueTimer = null;
+    }
+    const rem = Math.max(
+      1500,
+      st.continueGate.pausedRemainingMs ?? st.continueGate.remainingMs ?? st.continueGate.durationSec * 1000
+    );
+    st.continueGate.autoAdvanceAt = Date.now() + rem;
+    st.continueGate.remainingMs = rem;
+    st.continueGate.pausedRemainingMs = undefined;
+    st.continueGate.gateId = this.gateCounter++;
+    this.continueTimer = setTimeout(() => {
+      this.triggerContinueGateAdvance();
+    }, rem);
+  }
+
+  private finishActivePeek(onlyForPlayerId?: string) {
+    const st = this.stateData;
+    if (!st?.activePeek) return;
+    if (onlyForPlayerId && st.activePeek.playerId !== onlyForPlayerId) return;
+    if (this.peekTimer) {
+      clearTimeout(this.peekTimer);
+      this.peekTimer = null;
+    }
+    st.activePeek = null;
+    this.unfreezeContinueGateIfClear();
+    this.broadcastState();
   }
 
   private startContinueGate(
@@ -254,24 +318,27 @@ export class GameRoom extends DurableObject {
       clearTimeout(this.continueTimer);
       this.continueTimer = null;
     }
+    const durationMs = durationSec * 1000;
     const humans = st.seatOrder.filter((id) => !st.players[id]?.isBot && st.players[id]?.connected);
     const neededCount = humans.length === 0 ? 1 : Math.max(1, Math.ceil(humans.length * (2 / 3)));
     st.continueGate = {
+      gateId: this.gateCounter++,
       prompt,
       buttonLabel,
       readyPlayerIds: [],
       neededCount,
       totalHumans: humans.length,
-      autoAdvanceAt: Date.now() + durationSec * 1000,
+      autoAdvanceAt: Date.now() + durationMs,
+      remainingMs: durationMs,
       durationSec,
     };
     this.onContinueCallback = onAdvance;
-    if (!st.pausedBy) {
+    if (!this.isGameFrozen()) {
       this.continueTimer = setTimeout(() => {
         this.triggerContinueGateAdvance();
-      }, durationSec * 1000);
+      }, durationMs);
     } else {
-      st.continueGate.pausedRemainingMs = durationSec * 1000;
+      st.continueGate.pausedRemainingMs = durationMs;
     }
     this.broadcastState();
   }
@@ -655,6 +722,45 @@ export class GameRoom extends DurableObject {
         return;
       }
 
+      case 'peek-open': {
+        if (!conn.playerId || st.phase === 'lobby' || st.phase === 'big-reveal' || st.phase === 'minigame') return;
+        const player = st.players[conn.playerId];
+        if (!player) return;
+        const canWavePeek = player.hasPendingPeek;
+        const canCardPeek = player.bonusCard === 'the-peeker' && !player.bonusCardUsed;
+        if (!canWavePeek && !canCardPeek) return;
+        if (st.activePeek && st.activePeek.playerId !== player.id) {
+          this.sendTo(conn.ws, {
+            type: 'error',
+            message: `${st.activePeek.playerName} is already Sneak Peeking — wait a moment!`,
+          });
+          return;
+        }
+        this.freezeContinueGate();
+        if (this.peekTimer) clearTimeout(this.peekTimer);
+        st.activePeek = {
+          peekId: this.peekCounter++,
+          playerId: player.id,
+          playerNumber: player.playerNumber,
+          playerName: player.name,
+          playerAvatar: player.avatar,
+          stage: 'selecting',
+          durationMs: 10000,
+        };
+        // Safety timeout if player closes browser while picking a target
+        this.peekTimer = setTimeout(() => {
+          this.finishActivePeek(player.id);
+        }, 30000);
+        this.broadcastState();
+        return;
+      }
+
+      case 'peek-close': {
+        if (!conn.playerId) return;
+        this.finishActivePeek(conn.playerId);
+        return;
+      }
+
       case 'request-peek': {
         if (!conn.playerId) return;
         const player = st.players[conn.playerId];
@@ -676,11 +782,25 @@ export class GameRoom extends DurableObject {
               secretContents: gift.secretContents || gift.clue,
               originalOwnerName: gift.originalOwnerName,
               labelNumber: gift.labelNumber,
-              directionLabel: `${target.name}'s Gift (The Peeker)`,
+              directionLabel: `${target.name}'s Gift (Sneak Peek Card)`,
             };
             this.sendToPlayer(player.id, { type: 'peek-result', reveal });
           }
-          this.logEvent(`👁️ Someone quietly used The Peeker card...`);
+          this.freezeContinueGate();
+          if (this.peekTimer) clearTimeout(this.peekTimer);
+          st.activePeek = {
+            peekId: this.peekCounter++,
+            playerId: player.id,
+            playerNumber: player.playerNumber,
+            playerName: player.name,
+            playerAvatar: player.avatar,
+            stage: 'viewing',
+            durationMs: 10000,
+          };
+          this.peekTimer = setTimeout(() => {
+            this.finishActivePeek(player.id);
+          }, 10000);
+          this.logEvent(`🧝 ${player.name} paused the party for a 10s Sneak Peek!`);
           this.broadcastState();
           return;
         }
@@ -712,6 +832,21 @@ export class GameRoom extends DurableObject {
           };
           this.sendToPlayer(player.id, { type: 'peek-result', reveal });
         }
+        this.freezeContinueGate();
+        if (this.peekTimer) clearTimeout(this.peekTimer);
+        st.activePeek = {
+          peekId: this.peekCounter++,
+          playerId: player.id,
+          playerNumber: player.playerNumber,
+          playerName: player.name,
+          playerAvatar: player.avatar,
+          stage: 'viewing',
+          durationMs: 10000,
+        };
+        this.peekTimer = setTimeout(() => {
+          this.finishActivePeek(player.id);
+        }, 10000);
+        this.logEvent(`🧝 ${player.name} is taking a 10s Sneak Peek!`);
         this.broadcastState();
         return;
       }
@@ -745,7 +880,7 @@ export class GameRoom extends DurableObject {
       }
 
       case 'vote-continue': {
-        if (!conn.playerId || !st.continueGate || st.pausedBy) return;
+        if (!conn.playerId || !st.continueGate || this.isGameFrozen()) return;
         const gate = st.continueGate;
         if (!gate.readyPlayerIds.includes(conn.playerId)) {
           gate.readyPlayerIds = [...gate.readyPlayerIds, conn.playerId];
@@ -763,18 +898,12 @@ export class GameRoom extends DurableObject {
         const actor = st.players[conn.playerId];
         if (!actor) return;
         if (!st.pausedBy) {
+          this.freezeContinueGate();
           st.pausedBy = {
             playerId: actor.id,
             playerName: actor.name,
             pausedAt: Date.now(),
           };
-          if (this.continueTimer) {
-            clearTimeout(this.continueTimer);
-            this.continueTimer = null;
-          }
-          if (st.continueGate) {
-            st.continueGate.pausedRemainingMs = Math.max(2000, st.continueGate.autoAdvanceAt - Date.now());
-          }
           this.logEvent(`⏸ ${actor.name} paused the game.`);
           this.saySanta(
             `Hold the sleigh! Player ${actor.playerNumber} (${actor.name}) paused the game!`,
@@ -783,14 +912,7 @@ export class GameRoom extends DurableObject {
           );
         } else {
           st.pausedBy = null;
-          if (st.continueGate && this.onContinueCallback) {
-            const rem = Math.max(2000, st.continueGate.pausedRemainingMs ?? st.continueGate.durationSec * 1000);
-            st.continueGate.autoAdvanceAt = Date.now() + rem;
-            st.continueGate.pausedRemainingMs = undefined;
-            this.continueTimer = setTimeout(() => {
-              this.triggerContinueGateAdvance();
-            }, rem);
-          }
+          this.unfreezeContinueGateIfClear();
           this.logEvent(`▶️ ${actor.name} resumed the game!`);
           this.saySanta(
             `Player ${actor.playerNumber} (${actor.name}) resumed the party — let's keep going!`,
@@ -1351,16 +1473,17 @@ export class GameRoom extends DurableObject {
         [roundClip]
       );
     }
+    // 10-second Next Round auto-countdown — jumps straight into Bonus Deal or Turn 1 (no double-tap!)
     this.startContinueGate(
-      `Round ${st.currentRound} is starting! Tap Continue on your phone when ready.`,
+      `Round ${st.currentRound} starting in 10s!`,
       `Start Round ${st.currentRound} →`,
-      60,
+      10,
       () => {
         const firstGameRound = getFirstGameRound(st.totalRounds);
         if (!st.bonusCardsDealt && st.currentRound >= firstGameRound) {
           this.dealBonusCards();
         } else {
-          this.enterTurnIdle();
+          this.startNextTurn();
         }
       }
     );
@@ -1386,7 +1509,7 @@ export class GameRoom extends DurableObject {
       'Check your secret Bonus Card on your phone! Tap Continue when ready.',
       'Got My Card — Continue →',
       60,
-      () => this.enterTurnIdle()
+      () => this.startNextTurn()
     );
   }
 
@@ -1394,9 +1517,9 @@ export class GameRoom extends DurableObject {
     const st = this.stateData!;
     st.phase = 'turn-idle';
     this.startContinueGate(
-      'Ready for the next turn? Use a Secret Peek or Bonus Card now, or tap Continue!',
+      'Next turn starting in 10s! Use a Sneak Peek now if you have one.',
       'Next Turn →',
-      60,
+      10,
       () => this.startNextTurn()
     );
   }
@@ -1633,6 +1756,11 @@ export class GameRoom extends DurableObject {
         return;
       }
       const now = Date.now();
+      if (st.pausedBy || st.activePeek) {
+        st.chaos.bombHoldSince = now;
+        st.chaos.bombExplodeAt = (st.chaos.bombExplodeAt || now) + 200;
+        return;
+      }
       const holderId = st.chaos.bombHolderId!;
       const holder = st.players[holderId];
 
@@ -1841,7 +1969,7 @@ export class GameRoom extends DurableObject {
         this.clearTimers();
         return;
       }
-      if (st.announcement.pausedByPlayerId) return; // Paused during confirmation modal!
+      if (st.announcement.pausedByPlayerId || st.pausedBy || st.activePeek) return; // Paused!
       st.announcement.countdownSeconds -= 1;
       if (st.announcement.countdownSeconds <= 0) {
         this.clearTimers();

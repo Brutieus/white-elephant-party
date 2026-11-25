@@ -47,6 +47,7 @@ export function HostScreen({ roomCode, onExit }: HostScreenProps) {
   const [santaStatus, setSantaStatus] = useState<SantaVoiceStatus>({ mode: 'ready' });
   const [errorToast, setErrorToast] = useState<string | null>(null);
   const [gateSecsLeft, setGateSecsLeft] = useState(0);
+  const [peekSecsLeft, setPeekSecsLeft] = useState(10);
   const [bombHoldPct, setBombHoldPct] = useState(0);
 
   const socketRef = useRef<RoomSocket | null>(null);
@@ -92,25 +93,51 @@ export function HostScreen({ roomCode, onExit }: HostScreenProps) {
     };
   }, [roomCode]);
 
-  // Continue Gate Countdown Ticker (Pause-Aware!)
+  // Continue Gate Countdown Ticker (Clock-Skew-Proof & Pause/Sneak-Peek Aware!)
+  const gateFrozen = Boolean(state?.pausedBy || state?.activePeek);
   useEffect(() => {
     const gate = state?.continueGate;
     if (!gate) {
       setGateSecsLeft(0);
       return;
     }
+    const baseMs = gate.pausedRemainingMs ?? gate.remainingMs ?? gate.durationSec * 1000;
+    if (gateFrozen) {
+      setGateSecsLeft(Math.max(0, Math.ceil(baseMs / 1000)));
+      return;
+    }
+    const startedPerf = performance.now();
     const tick = () => {
-      if (state?.pausedBy) {
-        const rem = gate.pausedRemainingMs ?? Math.max(0, gate.autoAdvanceAt - Date.now());
-        setGateSecsLeft(Math.max(0, Math.ceil(rem / 1000)));
-      } else {
-        setGateSecsLeft(Math.max(0, Math.ceil((gate.autoAdvanceAt - Date.now()) / 1000)));
-      }
+      const rem = Math.max(0, baseMs - (performance.now() - startedPerf));
+      setGateSecsLeft(Math.max(0, Math.ceil(rem / 1000)));
     };
     tick();
-    const id = setInterval(tick, 200);
+    const id = setInterval(tick, 150);
     return () => clearInterval(id);
-  }, [state?.continueGate?.autoAdvanceAt, state?.continueGate?.pausedRemainingMs, state?.pausedBy]);
+  }, [
+    state?.continueGate?.gateId,
+    state?.continueGate?.remainingMs,
+    state?.continueGate?.pausedRemainingMs,
+    state?.continueGate?.durationSec,
+    gateFrozen,
+  ]);
+
+  // 10-Second Active Sneak Peek Ticker on Host TV
+  useEffect(() => {
+    const ap = state?.activePeek;
+    if (!ap || ap.stage !== 'viewing') {
+      setPeekSecsLeft(10);
+      return;
+    }
+    const totalMs = ap.durationMs || 10000;
+    const startedPerf = performance.now();
+    setPeekSecsLeft(Math.ceil(totalMs / 1000));
+    const id = setInterval(() => {
+      const rem = Math.max(0, totalMs - (performance.now() - startedPerf));
+      setPeekSecsLeft(Math.max(0, Math.ceil(rem / 1000)));
+    }, 150);
+    return () => clearInterval(id);
+  }, [state?.activePeek?.peekId, state?.activePeek?.stage, state?.activePeek?.durationMs]);
 
   // Hot Potato Auto-Jump bar & Bomb Sound on Host TV
   useEffect(() => {
@@ -535,17 +562,58 @@ export function HostScreen({ roomCode, onExit }: HostScreenProps) {
             <SeatingCircle
               state={state}
               highlightIds={
-                state.phase === 'minigame' && state.miniGame
-                  ? state.miniGame.participantIds
-                  : state.activePlayerId
-                    ? [state.activePlayerId]
-                    : []
+                state.activePeek
+                  ? [state.activePeek.playerId]
+                  : state.phase === 'minigame' && state.miniGame
+                    ? state.miniGame.participantIds
+                    : state.activePlayerId
+                      ? [state.activePlayerId]
+                      : []
               }
             />
           </div>
 
           {/* Dynamic Floating Broadcast Overlays (0px layout shift!) */}
           <AnimatePresence mode="wait">{renderDynamicStageOverlay()}</AnimatePresence>
+
+          {/* Floating 3D SNEAK PEEK PAUSE Banner on Host TV */}
+          <AnimatePresence>
+            {state.activePeek && !state.pausedBy && (
+              <motion.div
+                initial={{ opacity: 0, scale: 0.9 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.9 }}
+                className="pointer-events-none absolute inset-0 z-40 flex items-center justify-center bg-black/50 backdrop-blur-[2px]"
+              >
+                <div className="glass-card rounded-3xl px-8 py-6 border-2 border-amber-300 gold-glow text-center space-y-2.5 max-w-md">
+                  <div className="inline-flex items-center gap-1.5 rounded-full bg-amber-400/20 border border-amber-300/50 px-3 py-0.5 text-[10px] font-extrabold uppercase tracking-widest text-amber-200">
+                    ⏸ Party Paused · Secret Sneak Peek
+                  </div>
+                  <img
+                    src="/art/sneak-peek-elf.png"
+                    alt="Elf Sneak Peeking"
+                    className="mx-auto h-28 w-28 object-contain drop-shadow-[0_12px_24px_rgba(251,191,36,0.4)]"
+                  />
+                  <div className="flex items-center justify-center gap-2.5">
+                    <PlayerAvatar avatar={state.activePeek.playerAvatar} size="md" />
+                    <div className="text-left">
+                      <div className="text-[10px] font-extrabold uppercase tracking-wider text-amber-300">
+                        Player {state.activePeek.playerNumber}
+                      </div>
+                      <div className="font-display text-2xl font-extrabold text-white leading-tight">
+                        {state.activePeek.playerName} is Sneak Peeking!
+                      </div>
+                    </div>
+                  </div>
+                  <div className="text-xs text-amber-100/85">
+                    {state.activePeek.stage === 'viewing'
+                      ? `Resuming automatically in ${peekSecsLeft}s…`
+                      : 'Choosing a wrapped mystery gift to inspect…'}
+                  </div>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
 
           {/* Bold Floating PAUSED BY Banner on Host TV */}
           <AnimatePresence>
@@ -792,6 +860,7 @@ export function HostScreen({ roomCode, onExit }: HostScreenProps) {
         gatePct={gatePct}
         gateSecsLeft={gateSecsLeft}
         pausedBy={state.pausedBy}
+        activePeek={state.activePeek}
       />
     </div>
   );

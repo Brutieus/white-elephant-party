@@ -252,10 +252,10 @@ export const BONUS_CARDS: Record<BonusCardId, BonusCardMeta> = {
   },
   'the-peeker': {
     id: 'the-peeker',
-    name: 'The Peeker',
-    emoji: '👁️',
+    name: 'Sneak Peek',
+    emoji: '🧝',
     timing: 'outside',
-    shortDesc: 'Secretly inspect the contents & clue of ANY wrapped gift anywhere in the circle.',
+    shortDesc: 'Pause the party for 10s to secretly peek inside ANY wrapped gift in the circle!',
     accent: 'from-yellow-400 to-amber-700',
   },
 };

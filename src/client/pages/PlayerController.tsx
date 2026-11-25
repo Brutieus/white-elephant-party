@@ -61,7 +61,18 @@ export function PlayerController({ initialRoomCode, onExit }: PlayerControllerPr
 
   const socketRef = useRef<RoomSocket | null>(null);
   const pendingJoinRef = useRef<ClientMessage | null>(null);
+  const prevActivePeekWasMeRef = useRef(false);
   const wakeLocked = useWakeLock(Boolean(myPlayerId));
+
+  // Auto-dismiss local Sneak Peek screen when the 10-second server timer ends!
+  useEffect(() => {
+    const isMePeeking = Boolean(myPlayerId && state?.activePeek?.playerId === myPlayerId);
+    if (prevActivePeekWasMeRef.current && !isMePeeking) {
+      setPeekMode(null);
+      setPeekReveal(null);
+    }
+    prevActivePeekWasMeRef.current = isMePeeking;
+  }, [myPlayerId, state?.activePeek?.playerId]);
 
   useEffect(() => {
     if (!joinedRoom) return;
@@ -350,22 +361,34 @@ export function PlayerController({ initialRoomCode, onExit }: PlayerControllerPr
         </div>
       )}
 
-      {/* PRIVATE SECRET GIFT PEEK PING BANNER (Only visible on THIS player's phone!) */}
+      {/* PRIVATE SNEAK PEEK PING BANNER (With 3D Elf Peeking in Gift Box Icon!) */}
       {me.hasPendingPeek && state.phase !== 'lobby' && state.phase !== 'big-reveal' && (
         <motion.button
           initial={{ scale: 0.94, opacity: 0 }}
           animate={{ scale: 1, opacity: 1 }}
           onClick={() => {
             sfx.jingleChime();
+            send({ type: 'peek-open' });
             setPeekMode('wave');
           }}
-          className="mb-3 w-full rounded-2xl bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-500 px-4 py-3.5 text-left text-amber-950 shadow-[0_0_25px_rgba(251,191,36,0.5)] flex items-center justify-between"
+          className="mb-3 w-full rounded-2xl bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-500 px-3.5 py-2.5 text-left text-amber-950 shadow-[0_0_25px_rgba(251,191,36,0.5)] flex items-center justify-between gap-3"
         >
-          <div>
-            <div className="text-[10px] font-extrabold uppercase tracking-widest">🤫 Private Ping — Don’t Tell Anyone!</div>
-            <div className="text-sm font-extrabold">Tap to Secretly Peek at a Gift!</div>
+          <div className="flex items-center gap-3 min-w-0">
+            <img
+              src="/art/sneak-peek-elf.png"
+              alt="Sneak Peek"
+              className="h-12 w-12 object-contain shrink-0 drop-shadow"
+            />
+            <div className="min-w-0">
+              <div className="text-[10px] font-extrabold uppercase tracking-widest">
+                🤫 Secret Sneak Peek Unlocked!
+              </div>
+              <div className="text-sm font-extrabold leading-tight">
+                Tap to Pause Party &amp; Peek Inside a Gift (10s)
+              </div>
+            </div>
           </div>
-          <Eye className="h-6 w-6 shrink-0" />
+          <Eye className="h-5 w-5 shrink-0" />
         </motion.button>
       )}
 
@@ -738,7 +761,15 @@ export function PlayerController({ initialRoomCode, onExit }: PlayerControllerPr
               }`}
             >
               <div className="flex items-center gap-2.5 min-w-0">
-                <span className="text-2xl">{myCard.emoji}</span>
+                {myCard.id === 'the-peeker' ? (
+                  <img
+                    src="/art/sneak-peek-elf.png"
+                    alt="Sneak Peek Card"
+                    className="h-10 w-10 object-contain shrink-0 drop-shadow"
+                  />
+                ) : (
+                  <span className="text-2xl">{myCard.emoji}</span>
+                )}
                 <div className="min-w-0">
                   <div className="text-[10px] font-extrabold uppercase tracking-wider text-white/80">
                     {me.bonusCardUsed
@@ -783,6 +814,8 @@ export function PlayerController({ initialRoomCode, onExit }: PlayerControllerPr
                   onClick={() => {
                     setConfirmOutsideCard(false);
                     if (myCard.id === 'the-peeker') {
+                      sfx.jingleChime();
+                      send({ type: 'peek-open' });
                       setPeekMode('peeker-card');
                     } else {
                       sfx.jingleChime();
@@ -817,6 +850,7 @@ export function PlayerController({ initialRoomCode, onExit }: PlayerControllerPr
         onClose={() => {
           setPeekMode(null);
           setPeekReveal(null);
+          send({ type: 'peek-close' });
         }}
       />
     </div>

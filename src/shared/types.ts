@@ -259,14 +259,26 @@ export interface SantaSpeech {
 }
 
 export interface ContinueGate {
+  gateId: number; // Increments whenever gate starts or resumes (clock-skew-proof!)
   prompt: string;
   buttonLabel: string;
   readyPlayerIds: string[];
   neededCount: number;
   totalHumans: number;
   autoAdvanceAt: number;
+  remainingMs: number;
   durationSec: number;
   pausedRemainingMs?: number;
+}
+
+export interface ActivePeekState {
+  peekId: number;
+  playerId: string;
+  playerNumber: number;
+  playerName: string;
+  playerAvatar: string;
+  stage: 'selecting' | 'viewing';
+  durationMs: number; // 10000ms once viewing starts
 }
 
 export interface PauseState {
@@ -282,6 +294,7 @@ export interface RoomState {
   vipPlayerId: string | null;
   continueGate: ContinueGate | null;
   pausedBy: PauseState | null;
+  activePeek: ActivePeekState | null;
   totalRounds: number;
   currentRound: number;
   roundType: RoundType;
@@ -325,7 +338,9 @@ export type ClientMessage =
   | { type: 'next-turn' }
   | { type: 'continue-phase' }
   // Secret Peeking
+  | { type: 'peek-open' }
   | { type: 'request-peek'; choice: 'self' | 'left' | 'right' | 'any'; targetPlayerId?: string }
+  | { type: 'peek-close' }
   // Chaos actions
   | { type: 'chaos-ack-apply' }
   | { type: 'chaos-pivot-swap'; partnerId: string }

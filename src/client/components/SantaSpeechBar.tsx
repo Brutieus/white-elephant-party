@@ -1,6 +1,6 @@
 import { motion, AnimatePresence } from 'framer-motion';
 import { Timer, Volume2 } from 'lucide-react';
-import type { ContinueGate, PauseState, SantaSpeech } from '../../shared/types';
+import type { ActivePeekState, ContinueGate, PauseState, SantaSpeech } from '../../shared/types';
 import type { SantaVoiceStatus } from '../lib/santa';
 
 interface SantaSpeechBarProps {
@@ -11,6 +11,7 @@ interface SantaSpeechBarProps {
   gatePct: number;
   gateSecsLeft: number;
   pausedBy: PauseState | null;
+  activePeek?: ActivePeekState | null;
 }
 
 /**
@@ -53,6 +54,7 @@ export function SantaSpeechBar({
   gatePct,
   gateSecsLeft,
   pausedBy,
+  activePeek,
 }: SantaSpeechBarProps) {
   const fullText =
     speech?.text ||
@@ -168,26 +170,30 @@ export function SantaSpeechBar({
         </div>
       </div>
 
-      {/* Right: Seamless 2/3 Phone Continue Progress Pill (Fixed Slot!) */}
+      {/* Right: Seamless 2/3 Phone Continue / Next Round Countdown Pill (Fixed Slot!) */}
       {gate && (
         <div className="shrink-0 self-center flex items-center gap-3 rounded-2xl glass-card border-2 border-emerald-400/50 px-3.5 py-2 shadow-xl">
           <div className="text-right">
             <div className="text-[11px] font-extrabold text-emerald-200 leading-tight">
               {pausedBy
                 ? `⏸ Paused by ${pausedBy.playerName}`
-                : gate.totalHumans > 0
-                  ? `${gate.readyPlayerIds.length}/${gate.neededCount} Phones Ready (⅔)`
-                  : 'Auto-Advancing'}
+                : activePeek
+                  ? `🧝 Sneak Peek: ${activePeek.playerName}`
+                  : gate.durationSec <= 12
+                    ? gate.prompt
+                    : gate.totalHumans > 0
+                      ? `${gate.readyPlayerIds.length}/${gate.neededCount} Phones Ready (⅔)`
+                      : 'Auto-Advancing'}
             </div>
             <div className="h-1.5 w-28 rounded-full bg-white/15 overflow-hidden mt-1">
               <div
                 className="h-full bg-gradient-to-r from-emerald-400 to-amber-300 transition-all duration-300"
-                style={{ width: `${Math.max(8, gatePct)}%` }}
+                style={{ width: `${gate.durationSec <= 12 ? 100 : Math.max(8, gatePct)}%` }}
               />
             </div>
           </div>
           <div className="inline-flex items-center gap-1 rounded-lg bg-amber-400/20 border border-amber-300/50 px-2.5 py-1 text-xs font-extrabold text-amber-200 tabular-nums">
-            <Timer className="h-3.5 w-3.5" /> {pausedBy ? 'PAUSED' : `${gateSecsLeft}s`}
+            <Timer className="h-3.5 w-3.5" /> {pausedBy || activePeek ? 'PAUSED' : `${gateSecsLeft}s`}
           </div>
         </div>
       )}
