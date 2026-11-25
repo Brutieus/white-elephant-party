@@ -216,9 +216,13 @@ export interface MiniGameState {
     unit?: string;
   };
   triviaAnswers?: Record<string, number>;
-  // Quick-Draw
+  // Santa Quick Draw
+  quickDrawStage?: 'ready' | 'countdown' | 'active';
+  readyPlayerIds?: string[];
+  quickDrawCountdownEndsAt?: number;
   quickDrawGreenAt?: number;
   quickDrawReactionMs?: Record<string, number>;
+  resultsEndsAt?: number;
   // RPS
   rps?: {
     wins: Record<string, number>;
@@ -339,10 +343,11 @@ export type ClientMessage =
       chosenGameId?: MiniGameId;
     }
   // Mini-game actions
+  | { type: 'mg-ready' }
   | { type: 'mg-score'; score: number; finished?: boolean; eliminated?: boolean; statusText?: string }
   | { type: 'mg-submit'; value: string }
   | { type: 'mg-vote'; targetParticipantId: string }
-  | { type: 'mg-quick-draw-tap' }
+  | { type: 'mg-quick-draw-tap'; reactionMs?: number }
   | { type: 'mg-rps-pick'; choice: 'rock' | 'paper' | 'scissors' }
   | { type: 'mg-trivia-answer'; value: number }
   | { type: 'mg-simon-action'; action: 'tap-blue' | 'tap-red' | 'tap-green' | 'swipe-up' }

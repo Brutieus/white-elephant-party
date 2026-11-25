@@ -24,8 +24,11 @@ import type {
 import { AVATARS, MINI_GAMES } from '../../shared/catalog';
 import { RoomSocket } from '../lib/socket';
 import { sfx } from '../lib/sound';
+import { santaVoice } from '../lib/santa';
 import { MiniGameController } from '../minigames/MiniGameController';
 import { MiniGameHostView } from '../minigames/MiniGameHostView';
+import { QuickDrawHostOverlay } from '../components/QuickDrawHostOverlay';
+import { SeatingCircle } from '../components/SeatingCircle';
 import { AVATAR_3D_LIST, PlayerAvatar } from '../components/PlayerAvatar';
 
 interface ArcadePracticePageProps {
@@ -98,6 +101,17 @@ export function ArcadePracticePage({ roomCode, initialMode, onExit }: ArcadePrac
     socketRef.current = sock;
     return () => sock.close();
   }, [entered, roomCode]);
+
+  useEffect(() => {
+    if (state?.santaSpeech) {
+      santaVoice.speak(
+        state.santaSpeech.id,
+        state.santaSpeech.text,
+        state.santaSpeech.mood,
+        state.santaSpeech.clips
+      );
+    }
+  }, [state?.santaSpeech]);
 
   const send = (msg: ClientMessage) => socketRef.current?.send(msg);
 
@@ -360,18 +374,25 @@ export function ArcadePracticePage({ roomCode, initialMode, onExit }: ArcadePrac
               <div className="text-[11px] font-extrabold uppercase tracking-widest text-emerald-300 mb-2">
                 📱 Your Controller
               </div>
-              <MiniGameController state={state} myPlayerId={myPlayerId} send={send} />
+              <MiniGameController state={state} myPlayerId={myPlayerId} send={send} embedded />
             </div>
 
             {/* Live Host Arena / Leaderboard / Voting Gallery / Simon Prompt */}
             <div className="lg:col-span-7">
               <div className="text-[11px] font-extrabold uppercase tracking-widest text-amber-300 mb-2">
-                📺 Live Arena &amp; Scoreboard
+                📺 Live Host TV Preview
               </div>
-              <MiniGameHostView
-                state={state}
-                onForceEnd={() => send({ type: 'mg-force-end' })}
-              />
+              {state.miniGame?.gameId === 'quick-draw' ? (
+                <div className="relative h-[640px] rounded-3xl glass-card flex items-center justify-center overflow-hidden p-4">
+                  <SeatingCircle state={state} compact highlightIds={state.miniGame.participantIds} />
+                  <QuickDrawHostOverlay state={state} />
+                </div>
+              ) : (
+                <MiniGameHostView
+                  state={state}
+                  onForceEnd={() => send({ type: 'mg-force-end' })}
+                />
+              )}
             </div>
           </div>
         </div>

@@ -875,6 +875,23 @@ export class GameRoom extends DurableObject {
       }
 
       // MINI-GAME ACTIONS
+      case 'mg-ready': {
+        if (!conn.playerId || st.phase !== 'minigame' || !st.miniGame) return;
+        const mg = st.miniGame;
+        if (mg.gameId !== 'quick-draw' || mg.quickDrawStage !== 'ready') return;
+        if (!mg.participantIds.includes(conn.playerId)) return;
+        const ready = new Set(mg.readyPlayerIds || []);
+        ready.add(conn.playerId);
+        mg.readyPlayerIds = Array.from(ready);
+        mg.statusText[conn.playerId] = 'Ready ✓';
+        if (mg.participantIds.every((id) => mg.readyPlayerIds?.includes(id))) {
+          this.beginQuickDrawCountdown();
+        } else {
+          this.broadcastState();
+        }
+        return;
+      }
+
       case 'mg-score': {
         if (!conn.playerId || st.phase !== 'minigame' || !st.miniGame) return;
         const mg = st.miniGame;
@@ -923,33 +940,54 @@ export class GameRoom extends DurableObject {
       case 'mg-quick-draw-tap': {
         if (!conn.playerId || st.phase !== 'minigame' || !st.miniGame) return;
         const mg = st.miniGame;
-        if (mg.gameId !== 'quick-draw' || !mg.participantIds.includes(conn.playerId)) return;
+        if (
+          mg.gameId !== 'quick-draw' ||
+          mg.stage !== 'playing' ||
+          mg.quickDrawStage !== 'active' ||
+          !mg.participantIds.includes(conn.playerId)
+        ) {
+          return;
+        }
         if (mg.finished[conn.playerId]) return;
         const now = Date.now();
         const greenAt = mg.quickDrawGreenAt || now;
-        if (now < greenAt) {
-          // Tapped early -> instant loss!
+        const hasValidClientReaction =
+          typeof msg.reactionMs === 'number' &&
+          msg.reactionMs >= 1 &&
+          msg.reactionMs <= 6000 &&
+          now >= greenAt - 120;
+
+        if (now < greenAt && !hasValidClientReaction) {
+          // Tapped before Santa raised the Green flag -> DQ!
           mg.eliminated[conn.playerId] = true;
           mg.finished[conn.playerId] = true;
           mg.scores[conn.playerId] = -9999;
-          mg.statusText[conn.playerId] = 'FALSE START! ❌';
+          mg.statusText[conn.playerId] = 'DQ — Early! ❌';
           const flincher = st.players[conn.playerId];
           this.saySanta(
-            `Whoa! Player ${flincher.playerNumber} (${flincher.name}) flinched on red! Disqualified!`,
+            `Whoa! Player ${flincher.playerNumber} (${flincher.name}) tapped before green — Disqualified!`,
             'dramatic',
             [playerClipId(flincher.playerNumber), 'mg-false-start']
           );
-        } else {
-          const reaction = Math.max(1, now - greenAt);
-          mg.quickDrawReactionMs = { ...(mg.quickDrawReactionMs || {}), [conn.playerId]: reaction };
-          mg.scores[conn.playerId] = Math.max(1, 10000 - reaction);
-          mg.finished[conn.playerId] = true;
-          mg.statusText[conn.playerId] = `${reaction} ms ⚡`;
-          // First valid tap wins immediately!
-          this.resolveMiniGame(conn.playerId);
+          this.checkMiniGameCompletion();
+          this.broadcastState();
           return;
         }
-        this.checkMiniGameCompletion();
+
+        const rawReaction = hasValidClientReaction ? Math.round(msg.reactionMs!) : Math.max(1, now - greenAt);
+        const reaction = Math.max(60, Math.min(5000, rawReaction));
+        mg.quickDrawReactionMs = { ...(mg.quickDrawReactionMs || {}), [conn.playerId]: reaction };
+        mg.scores[conn.playerId] = Math.max(1, 10000 - reaction);
+        mg.finished[conn.playerId] = true;
+        mg.statusText[conn.playerId] = `${reaction} ms ⚡`;
+
+        // Give remaining alive opponent(s) up to 3 seconds after Green to also tap STOP so both times show!
+        const allDone = mg.participantIds.every((id) => mg.finished[id]);
+        if (allDone) {
+          this.resolveMiniGame();
+          return;
+        }
+        mg.endsAt = Math.min(mg.endsAt, Math.max(now + 1200, greenAt + 3000));
         this.broadcastState();
         return;
       }
@@ -1943,8 +1981,13 @@ export class GameRoom extends DurableObject {
 
     // Game-specific initialization
     if (mg.gameId === 'quick-draw') {
-      mg.quickDrawGreenAt = now + 2200 + Math.floor(Math.random() * 3800);
+      mg.quickDrawStage = 'ready';
+      mg.readyPlayerIds = [];
       mg.quickDrawReactionMs = {};
+      mg.endsAt = now + 60000;
+      mg.participantIds.forEach((id) => {
+        mg.statusText[id] = 'Press Start...';
+      });
     } else if (mg.gameId === 'rps') {
       const wins: Record<string, number> = {};
       mg.participantIds.forEach((id) => (wins[id] = 0));
@@ -1993,7 +2036,15 @@ export class GameRoom extends DurableObject {
     st.phase = 'minigame';
     st.miniGame = mg;
     st.announcement = null;
-    this.saySanta(`Go! ${meta.name} has begun! ${meta.tagline}`, 'jolly', [`mg-${ann.gameId}`, 'mg-go']);
+    if (mg.gameId === 'quick-draw') {
+      this.saySanta(
+        `Santa Quick Draw! Hit Start on your phones, wait for the green flag, and smash Stop!`,
+        'jolly',
+        ['mg-quick-draw']
+      );
+    } else {
+      this.saySanta(`Go! ${meta.name} has begun! ${meta.tagline}`, 'jolly', [`mg-${ann.gameId}`, 'mg-go']);
+    }
     this.broadcastState();
 
     // Start bots + game loop timers
@@ -2001,9 +2052,77 @@ export class GameRoom extends DurableObject {
 
     if (mg.gameId === 'phone-simon') {
       this.startSimonLoop();
+    } else if (mg.gameId === 'quick-draw') {
+      // Safety auto-ready if someone forgets to press Start for 45s
+      this.botTimer = setTimeout(() => {
+        if (st.phase === 'minigame' && st.miniGame === mg && mg.quickDrawStage === 'ready' && !st.pausedBy) {
+          mg.readyPlayerIds = [...mg.participantIds];
+          this.beginQuickDrawCountdown();
+        }
+      }, 45000);
     } else {
       this.startStandardMiniGameTimer();
     }
+  }
+
+  private beginQuickDrawCountdown() {
+    const st = this.stateData!;
+    const mg = st.miniGame;
+    if (!mg || mg.gameId !== 'quick-draw' || mg.quickDrawStage !== 'ready') return;
+
+    if (this.botTimer) {
+      clearTimeout(this.botTimer);
+      this.botTimer = null;
+    }
+
+    const now = Date.now();
+    const countdownMs = 3200;
+    const redHoldMs = 2000 + Math.floor(Math.random() * 3800);
+    mg.quickDrawStage = 'countdown';
+    mg.quickDrawCountdownEndsAt = now + countdownMs;
+    mg.quickDrawGreenAt = now + countdownMs + redHoldMs;
+    mg.endsAt = mg.quickDrawGreenAt + 3500;
+    mg.participantIds.forEach((id) => {
+      mg.statusText[id] = 'Countdown...';
+    });
+    this.broadcastState();
+
+    // Flip from 3-2-1 countdown to active Red Flag hold at 0!
+    setTimeout(() => {
+      if (st.phase !== 'minigame' || st.miniGame !== mg || mg.stage !== 'playing') return;
+      mg.quickDrawStage = 'active';
+      mg.participantIds.forEach((id) => {
+        if (!mg.finished[id]) mg.statusText[id] = 'Waiting for Green...';
+      });
+      this.broadcastState();
+      this.startStandardMiniGameTimer();
+
+      // Schedule bot reaction taps after Green flag goes up
+      const botIds = mg.participantIds.filter((id) => st.players[id]?.isBot);
+      for (const botId of botIds) {
+        const botReaction = 255 + Math.floor(Math.random() * 320);
+        const waitMs = Math.max(200, (mg.quickDrawGreenAt || Date.now()) - Date.now() + botReaction);
+        setTimeout(() => {
+          if (
+            st.phase !== 'minigame' ||
+            st.miniGame !== mg ||
+            mg.stage !== 'playing' ||
+            mg.finished[botId]
+          ) {
+            return;
+          }
+          mg.quickDrawReactionMs = { ...(mg.quickDrawReactionMs || {}), [botId]: botReaction };
+          mg.scores[botId] = Math.max(1, 10000 - botReaction);
+          mg.finished[botId] = true;
+          mg.statusText[botId] = `${botReaction} ms ⚡`;
+          if (mg.participantIds.every((id) => mg.finished[id])) {
+            this.resolveMiniGame();
+          } else {
+            this.broadcastState();
+          }
+        }, waitMs);
+      }
+    }, countdownMs);
   }
 
   private createDefuseState(participantIds: string[]): DefuseState {
@@ -2481,26 +2600,41 @@ export class GameRoom extends DurableObject {
       }
     }
 
+    const isQuickDraw = mg.gameId === 'quick-draw';
+    const resultsHoldMs = isQuickDraw ? 10000 : 2400;
+
     mg.stage = 'results';
     mg.winnerId = winnerId;
     mg.loserIds = mg.participantIds.filter((id) => id !== winnerId);
+    mg.resultsEndsAt = Date.now() + resultsHoldMs;
     const winner = st.players[winnerId];
     this.logEvent(`🏆 ${winner.name} won ${MINI_GAMES[mg.gameId].name}!`);
-    this.saySanta(
-      st.practiceMode
-        ? `Player ${winner.playerNumber} (${winner.name}) wins ${MINI_GAMES[mg.gameId].name}! Ready for another round?`
-        : `Player ${winner.playerNumber} (${winner.name}) wins ${MINI_GAMES[mg.gameId].name}! Choose your gift reward on your phone!`,
-      'celebrate',
-      [playerClipId(winner.playerNumber), st.practiceMode ? 'wins-practice' : 'wins-game']
-    );
+
+    if (isQuickDraw) {
+      // Quick, punchy Santa winner callout ("Player 2 wins!")
+      this.saySanta(
+        `Player ${winner.playerNumber} (${winner.name}) wins!`,
+        'celebrate',
+        [playerClipId(winner.playerNumber), 'wins-quick']
+      );
+    } else {
+      this.saySanta(
+        st.practiceMode
+          ? `Player ${winner.playerNumber} (${winner.name}) wins ${MINI_GAMES[mg.gameId].name}! Ready for another round?`
+          : `Player ${winner.playerNumber} (${winner.name}) wins ${MINI_GAMES[mg.gameId].name}! Choose your gift reward on your phone!`,
+        'celebrate',
+        [playerClipId(winner.playerNumber), st.practiceMode ? 'wins-practice' : 'wins-game']
+      );
+    }
     this.broadcastState();
 
     // In Practice/Arcade Mode, stay on results so players can rematch or pick another game!
     if (st.practiceMode) return;
 
-    // Transition to Reward screen after brief result celebration
+    // Transition to Reward screen after result celebration (10s for Santa Quick Draw -> clears score popups!)
     setTimeout(() => {
       if (st.phase !== 'minigame' || st.miniGame !== mg) return;
+      st.miniGame = null;
       st.phase = 'reward';
       st.reward = {
         mode: mg.mode,
@@ -2545,7 +2679,7 @@ export class GameRoom extends DurableObject {
           );
         }, 2000);
       }
-    }, 2400);
+    }, resultsHoldMs);
   }
 
   // ===================== BOT AI SIMULATOR FOR MINI-GAMES =====================
@@ -2576,17 +2710,21 @@ export class GameRoom extends DurableObject {
     }
 
     if (mg.gameId === 'quick-draw') {
-      const delay = Math.max(500, (mg.quickDrawGreenAt || Date.now()) - Date.now() + 380 + Math.floor(Math.random() * 550));
-      this.botTimer = setTimeout(() => {
-        if (st.phase !== 'minigame' || st.miniGame?.gameId !== 'quick-draw') return;
-        const bot = pickRandom(botParticipants);
-        if (!st.miniGame.finished[bot]) {
-          const reaction = Date.now() - (st.miniGame.quickDrawGreenAt || Date.now());
-          st.miniGame.scores[bot] = Math.max(1, 10000 - reaction);
-          st.miniGame.statusText[bot] = `${reaction} ms ⚡`;
-          this.resolveMiniGame(bot);
+      // Bots automatically hit Start after 0.9s on the Ready screen
+      setTimeout(() => {
+        if (st.phase !== 'minigame' || st.miniGame !== mg || mg.quickDrawStage !== 'ready') return;
+        const ready = new Set(mg.readyPlayerIds || []);
+        for (const botId of botParticipants) {
+          ready.add(botId);
+          mg.statusText[botId] = 'Ready ✓';
         }
-      }, delay);
+        mg.readyPlayerIds = Array.from(ready);
+        if (mg.participantIds.every((id) => mg.readyPlayerIds?.includes(id))) {
+          this.beginQuickDrawCountdown();
+        } else {
+          this.broadcastState();
+        }
+      }, 900);
       return;
     }
 

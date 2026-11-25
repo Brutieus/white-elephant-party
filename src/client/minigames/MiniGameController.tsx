@@ -31,9 +31,10 @@ interface MiniGameControllerProps {
   state: RoomState;
   myPlayerId: string;
   send: (msg: ClientMessage) => void;
+  embedded?: boolean;
 }
 
-export function MiniGameController({ state, myPlayerId, send }: MiniGameControllerProps) {
+export function MiniGameController({ state, myPlayerId, send, embedded = false }: MiniGameControllerProps) {
   const mg = state.miniGame;
   const [now, setNow] = useState(Date.now());
 
@@ -61,6 +62,20 @@ export function MiniGameController({ state, myPlayerId, send }: MiniGameControll
         ? 'saboteur-invert'
         : 'saboteur-wobble'
     : '';
+
+  // Full-screen immersive mini-games handle their own Ready -> Active -> Results UI for participants!
+  if (mg.gameId === 'quick-draw' && isParticipant) {
+    return (
+      <QuickDraw
+        state={state}
+        mg={mg}
+        myPlayerId={myPlayerId}
+        send={send}
+        saboteurClass={saboteurClass}
+        embedded={embedded}
+      />
+    );
+  }
 
   // CROWD VOTING UI (for everyone in the room during social voting stage!)
   if (mg.stage === 'voting') {
@@ -171,7 +186,6 @@ export function MiniGameController({ state, myPlayerId, send }: MiniGameControll
       {mg.gameId === 'elf-assembly' && <ElfAssemblyLine onScore={reportScore} />}
       {mg.gameId === 'unwrap-layers' && <UnwrapTheLayers onScore={reportScore} />}
       {mg.gameId === 'naughty-memory' && <NaughtyListMemory seed={mg.seed} onScore={reportScore} />}
-      {mg.gameId === 'quick-draw' && <QuickDraw mg={mg} myPlayerId={myPlayerId} send={send} />}
       {mg.gameId === 'shake-off' && <ShakeOff onScore={reportScore} />}
       {mg.gameId === 'stop-clock' && <StopTheClock onScore={reportScore} />}
       {mg.gameId === 'rps' && <RockPaperScissors state={state} myPlayerId={myPlayerId} send={send} />}

@@ -28,6 +28,7 @@ import { SeatingCircle } from '../components/SeatingCircle';
 import { PlayerAvatar } from '../components/PlayerAvatar';
 import { FullscreenPrompt, FullscreenToggleButton } from '../components/FullscreenPrompt';
 import { SantaSpeechBar } from '../components/SantaSpeechBar';
+import { QuickDrawHostOverlay } from '../components/QuickDrawHostOverlay';
 import { MiniGameHostView } from '../minigames/MiniGameHostView';
 
 interface HostScreenProps {
@@ -522,17 +523,24 @@ export function HostScreen({ roomCode, onExit }: HostScreenProps) {
       <div className="flex-1 min-h-0 flex gap-4 py-2 overflow-hidden">
         {/* HERO CENTER STAGE — PLAYER CIRCLE PERMANENTLY ANCHORED IN PLACE */}
         <div className="flex-1 min-w-0 h-full relative rounded-3xl glass-card flex items-center justify-center overflow-hidden p-3">
-          {/* Permanently mounted Seating Circle (NEVER bounces or shifts!) */}
+          {/* Permanently mounted Seating Circle (NEVER bounces or shifts — stays 100% visible during Santa Quick Draw!) */}
           <div
             className={`transition-opacity duration-300 ${
-              state.phase === 'minigame' || state.phase === 'big-reveal'
+              (state.phase === 'minigame' && state.miniGame?.gameId !== 'quick-draw') ||
+              state.phase === 'big-reveal'
                 ? 'opacity-15 pointer-events-none scale-95'
                 : 'opacity-100'
             }`}
           >
             <SeatingCircle
               state={state}
-              highlightIds={state.activePlayerId ? [state.activePlayerId] : []}
+              highlightIds={
+                state.phase === 'minigame' && state.miniGame
+                  ? state.miniGame.participantIds
+                  : state.activePlayerId
+                    ? [state.activePlayerId]
+                    : []
+              }
             />
           </div>
 
@@ -567,14 +575,17 @@ export function HostScreen({ roomCode, onExit }: HostScreenProps) {
             )}
           </AnimatePresence>
 
-          {/* Live Mini-Game Arena Overlay (fits cleanly inside stage!) */}
-          {state.phase === 'minigame' && (
-            <div className="absolute inset-0 z-30 p-3 flex items-center justify-center overflow-y-auto">
-              <div className="w-full max-w-4xl">
-                <MiniGameHostView state={state} />
+          {/* Live Mini-Game Arena Overlay (Santa Quick Draw overlays cleanly on top of the Party Circle!) */}
+          {state.phase === 'minigame' &&
+            (state.miniGame?.gameId === 'quick-draw' ? (
+              <QuickDrawHostOverlay state={state} />
+            ) : (
+              <div className="absolute inset-0 z-30 p-3 flex items-center justify-center overflow-y-auto">
+                <div className="w-full max-w-4xl">
+                  <MiniGameHostView state={state} />
+                </div>
               </div>
-            </div>
-          )}
+            ))}
 
           {/* Final Big Gift Reveal Overlay */}
           {state.phase === 'big-reveal' && (

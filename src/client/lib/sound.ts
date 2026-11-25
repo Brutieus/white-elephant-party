@@ -110,6 +110,31 @@ class FestiveSoundEngine {
     this.playTone(220, 0.25, 'square', 0.14);
     this.playTone(540, 0.2, 'triangle', 0.13, 0.04);
   }
+
+  countdownGo() {
+    this.playTone(783.99, 0.12, 'triangle', 0.18, 0);
+    this.playTone(1046.5, 0.28, 'triangle', 0.22, 0.07);
+  }
+
+  flagRaiseRed() {
+    // Low tense drum-like pulse when Santa raises the Red flag
+    this.playTone(196, 0.16, 'triangle', 0.18, 0);
+    this.playTone(246.94, 0.22, 'sine', 0.14, 0.09);
+  }
+
+  flagSnapGreen() {
+    // Crisp referee whistle/bell snap when Santa raises the Green flag!
+    this.playTone(987.77, 0.1, 'sine', 0.22, 0);
+    this.playTone(1318.51, 0.22, 'triangle', 0.24, 0.05);
+    this.playTone(1567.98, 0.26, 'sine', 0.18, 0.09);
+  }
+
+  stopButtonHit() {
+    // Tactile plunger thud + crisp high reaction chime
+    this.playTone(180, 0.08, 'sine', 0.22, 0);
+    this.playTone(880, 0.12, 'triangle', 0.18, 0.03);
+    this.playTone(1318.5, 0.22, 'triangle', 0.2, 0.09);
+  }
 }
 
 export const sfx = new FestiveSoundEngine();

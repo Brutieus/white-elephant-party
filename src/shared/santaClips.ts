@@ -70,6 +70,7 @@ export const SANTA_STATIC_CLIPS: Record<string, string> = {
   'mg-defuse-first': 'rolled highest and gets first pick!',
 
   // Wins & Gift Rewards
+  'wins-quick': 'wins!',
   'wins-game': 'wins the mini-game! Choose your gift reward on your phone!',
   'wins-practice': 'wins the practice match! Ready for another round?',
   'reward-stole': 'stole the gift and locked it down for the rest of the round!',
@@ -84,7 +85,7 @@ export const SANTA_STATIC_CLIPS: Record<string, string> = {
   'mg-elf-assembly': 'Elf Assembly Line!',
   'mg-unwrap-layers': 'Unwrap the Layers!',
   'mg-naughty-memory': 'Naughty or Nice Memory!',
-  'mg-quick-draw': 'Holiday Quick-Draw!',
+  'mg-quick-draw': 'Santa Quick Draw!',
   'mg-shake-off': 'Snowglobe Shake-Off!',
   'mg-stop-clock': 'Stop the Sleigh Clock!',
   'mg-rps': 'Rock, Paper, Reindeer!',

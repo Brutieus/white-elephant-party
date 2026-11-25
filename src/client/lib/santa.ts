@@ -19,7 +19,7 @@ interface TrimmedClip {
   durationSec: number;
 }
 
-const AUDIO_CACHE_VERSION = 'v3';
+const AUDIO_CACHE_VERSION = 'v4';
 
 function computeTrimBounds(buffer: AudioBuffer): TrimmedClip {
   const data = buffer.getChannelData(0);

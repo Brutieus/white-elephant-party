@@ -68,12 +68,13 @@ export const MINI_GAMES: Record<MiniGameId, MiniGameMeta> = {
   },
   'quick-draw': {
     id: 'quick-draw',
-    name: 'Quick-Draw',
+    name: 'Santa Quick Draw',
     category: 'arcade',
-    emoji: '⚡',
-    tagline: 'Wait for GREEN, then tap first! Tap early = instant loss.',
-    durationSec: 12,
-    instructions: 'Hold your nerve on RED. The instant your screen flashes GREEN, tap! Early tap = instant disqualification.',
+    emoji: '🚩',
+    tagline: 'Wait for Santa to raise the GREEN flag, then smash STOP first!',
+    durationSec: 15,
+    instructions:
+      'Press START when ready! Santa raises his RED flag first — hold steady! When he drops Red and raises GREEN, smash STOP! Tap before Green = DQ!',
   },
   'shake-off': {
     id: 'shake-off',
