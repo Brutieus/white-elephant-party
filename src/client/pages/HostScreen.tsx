@@ -43,6 +43,7 @@ export function HostScreen({ roomCode, onExit }: HostScreenProps) {
   const [qrUrl, setQrUrl] = useState<string>('');
   const [sfxEnabled, setSfxEnabled] = useState(true);
   const [santaEnabled, setSantaEnabled] = useState(true);
+  const [aiSantaLive, setAiSantaLive] = useState<boolean | null>(null);
   const [errorToast, setErrorToast] = useState<string | null>(null);
   const [gateSecsLeft, setGateSecsLeft] = useState(0);
   const [bombHoldPct, setBombHoldPct] = useState(0);
@@ -52,6 +53,12 @@ export function HostScreen({ roomCode, onExit }: HostScreenProps) {
   const prevCountdownRef = useRef<number>(-1);
 
   const joinUrl = `${window.location.origin}/?mode=join&room=${roomCode}`;
+
+  useEffect(() => {
+    const unsub = santaVoice.onStatusChange(setAiSantaLive);
+    void santaVoice.checkStatus();
+    return unsub;
+  }, []);
 
   useEffect(() => {
     QRCode.toDataURL(joinUrl, {
@@ -772,8 +779,18 @@ export function HostScreen({ roomCode, onExit }: HostScreenProps) {
             />
           </button>
           <div className="min-w-0">
-            <div className="text-[9px] font-extrabold uppercase tracking-[0.2em] text-amber-300 leading-none mb-0.5">
-              Santa Claus · Live Announcer
+            <div className="flex items-center gap-2 text-[9px] font-extrabold uppercase tracking-[0.2em] text-amber-300 leading-none mb-0.5">
+              <span>Santa Claus · Live Announcer</span>
+              {aiSantaLive === true && (
+                <span className="rounded bg-emerald-500/25 border border-emerald-400/50 px-1.5 py-0.5 text-[8px] text-emerald-200">
+                  AI VOICE LIVE
+                </span>
+              )}
+              {aiSantaLive === false && (
+                <span className="rounded bg-amber-500/20 border border-amber-300/40 px-1.5 py-0.5 text-[8px] text-amber-200">
+                  ADD GEMINI_API_KEY FOR REAL SANTA
+                </span>
+              )}
             </div>
             <p className="text-xs lg:text-sm font-semibold text-amber-50 truncate">
               "{state.santaSpeech?.text || 'Ho ho ho! Get ready for the next gift swap!'}"

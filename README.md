@@ -55,4 +55,19 @@ npx wrangler login
 npm run deploy
 ```
 
+---
+
+## 🎅 Enable the Real AI Santa Voice (Gemini 3.8 Flash TTS)
+
+By default, if no API key is set, Santa falls back to browser speech. To unlock the **real, booming, jolly AI Santa Claus voice** (which automatically designs and stores a bespoke `"White Elephant Santa Claus"` voice via Gemini 3.8 Flash TTS + Voice Design and speaks everyone's actual names!):
+
+1. Get a free API key at **https://aistudio.google.com/apikey**
+2. In your **Cloudflare Dashboard**, open **`white-elephant-party` → Settings → Variables and Secrets → Add**:
+   - **Type:** Secret
+   - **Variable name:** `GEMINI_API_KEY`
+   - **Value:** *(paste your Gemini API key)*
+3. Save & Deploy — the Host TV lower-third will switch to **`AI VOICE LIVE`** and Santa will announce every turn with real laughter and warm North Pole baritone!
+
+*(For local `npm run dev` testing, put `GEMINI_API_KEY=your_key_here` in a gitignored `.dev.vars` file in the project root.)*
+
 > **Note on Cloudflare Pricing**: Durable Objects with SQLite storage (`new_sqlite_classes` in `wrangler.jsonc`) are supported on the **Cloudflare Workers Free Plan**!

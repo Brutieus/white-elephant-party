@@ -1,24 +1,57 @@
 /**
- * Santa Voice Announcer for the Host TV Screen
- * Uses the browser's Web Speech API tuned to a warm, jolly deep Santa voice.
+ * Santa Voice Announcer for the Host TV Screen.
+ * Primary: Live AI Santa Claus via Gemini 3.8 Flash TTS (`/api/santa-tts`) with Voice Design + client blob cache.
+ * Fallback: Browser Web Speech API ONLY when GEMINI_API_KEY is not configured yet.
  */
+type SantaMood = 'jolly' | 'dramatic' | 'urgent' | 'celebrate';
+
 class SantaVoiceAnnouncer {
   public enabled = true;
+  public aiConfigured: boolean | null = null;
   private lastSpokenId = -1;
-  private cachedVoice: SpeechSynthesisVoice | null = null;
+  private currentAudio: HTMLAudioElement | null = null;
+  private activeAbort: AbortController | null = null;
+  private audioCache = new Map<string, string>(); // key -> ObjectURL
+  private cachedBrowserVoice: SpeechSynthesisVoice | null = null;
+  private statusListeners = new Set<(configured: boolean) => void>();
 
   constructor() {
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      this.loadVoice();
-      window.speechSynthesis.onvoiceschanged = () => this.loadVoice();
+    if (typeof window !== 'undefined') {
+      if ('speechSynthesis' in window) {
+        this.loadBrowserVoice();
+        window.speechSynthesis.onvoiceschanged = () => this.loadBrowserVoice();
+      }
+      this.checkStatus();
     }
   }
 
-  private loadVoice() {
+  async checkStatus(): Promise<boolean> {
+    if (typeof window === 'undefined') return false;
+    try {
+      const res = await fetch('/api/santa-status');
+      if (res.ok) {
+        const data = (await res.json()) as { aiConfigured?: boolean };
+        this.aiConfigured = Boolean(data.aiConfigured);
+        this.statusListeners.forEach((fn) => fn(this.aiConfigured!));
+        return this.aiConfigured;
+      }
+    } catch {
+      // ignore
+    }
+    this.aiConfigured = false;
+    return false;
+  }
+
+  onStatusChange(fn: (configured: boolean) => void): () => void {
+    this.statusListeners.add(fn);
+    if (this.aiConfigured !== null) fn(this.aiConfigured);
+    return () => this.statusListeners.delete(fn);
+  }
+
+  private loadBrowserVoice() {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
     const voices = window.speechSynthesis.getVoices();
     if (!voices.length) return;
-    // Prefer rich, warm English male voices (David, George, Daniel, Arthur, Guy, Mark, Google UK Male)
     const preferredNames = [
       'george',
       'arthur',
@@ -28,56 +61,120 @@ class SantaVoiceAnnouncer {
       'christopher',
       'mark',
       'google uk english male',
-      'english united kingdom',
     ];
     for (const kw of preferredNames) {
       const found = voices.find(
         (v) => v.lang.toLowerCase().startsWith('en') && v.name.toLowerCase().includes(kw)
       );
       if (found) {
-        this.cachedVoice = found;
+        this.cachedBrowserVoice = found;
         return;
       }
     }
-    this.cachedVoice = voices.find((v) => v.lang.toLowerCase().startsWith('en')) || voices[0];
+    this.cachedBrowserVoice = voices.find((v) => v.lang.toLowerCase().startsWith('en')) || voices[0];
   }
 
-  speak(id: number, text: string, mood: 'jolly' | 'dramatic' | 'urgent' | 'celebrate' = 'jolly') {
+  speak(id: number, text: string, mood: SantaMood = 'jolly') {
     if (!this.enabled || id === this.lastSpokenId) return;
     this.lastSpokenId = id;
-    this.speakNow(text, mood);
+    void this.speakNow(text, mood);
   }
 
-  speakNow(text: string, mood: 'jolly' | 'dramatic' | 'urgent' | 'celebrate' = 'jolly') {
-    if (!this.enabled || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+  async speakNow(text: string, mood: SantaMood = 'jolly') {
+    if (!this.enabled || typeof window === 'undefined' || !text.trim()) return;
+    this.stop();
+
+    const cacheKey = `${mood}::${text.trim()}`;
+    const cachedUrl = this.audioCache.get(cacheKey);
+    if (cachedUrl) {
+      this.playAudioUrl(cachedUrl);
+      return;
+    }
+
+    // Try Live Gemini 3.8 Flash TTS AI Santa first!
+    if (this.aiConfigured !== false) {
+      const controller = new AbortController();
+      this.activeAbort = controller;
+      try {
+        const res = await fetch('/api/santa-tts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text, mood }),
+          signal: controller.signal,
+        });
+
+        if (res.ok) {
+          this.aiConfigured = true;
+          this.statusListeners.forEach((fn) => fn(true));
+          const blob = await res.blob();
+          if (controller.signal.aborted) return;
+          const url = URL.createObjectURL(blob);
+          // Keep cache bounded to 35 clips
+          if (this.audioCache.size >= 35) {
+            const oldestKey = this.audioCache.keys().next().value;
+            if (oldestKey) {
+              const oldUrl = this.audioCache.get(oldestKey);
+              if (oldUrl) URL.revokeObjectURL(oldUrl);
+              this.audioCache.delete(oldestKey);
+            }
+          }
+          this.audioCache.set(cacheKey, url);
+          this.playAudioUrl(url);
+          return;
+        }
+
+        if (res.status === 503) {
+          this.aiConfigured = false;
+          this.statusListeners.forEach((fn) => fn(false));
+        }
+      } catch (err) {
+        if ((err as Error)?.name === 'AbortError') return;
+      }
+    }
+
+    // Graceful fallback if GEMINI_API_KEY isn't configured yet
+    this.speakBrowserFallback(text, mood);
+  }
+
+  private playAudioUrl(url: string) {
+    try {
+      const audio = new Audio(url);
+      audio.volume = 1;
+      this.currentAudio = audio;
+      audio.play().catch(() => {
+        // Autoplay policy may wait for first user gesture on page
+      });
+    } catch {
+      // ignore
+    }
+  }
+
+  private speakBrowserFallback(text: string, mood: SantaMood) {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
     try {
       window.speechSynthesis.cancel();
       const utter = new SpeechSynthesisUtterance(text);
-      if (!this.cachedVoice) this.loadVoice();
-      if (this.cachedVoice) utter.voice = this.cachedVoice;
-
-      // Tune pitch & rate for jolly Santa warmth
-      if (mood === 'urgent') {
-        utter.pitch = 0.85;
-        utter.rate = 1.12;
-      } else if (mood === 'dramatic') {
-        utter.pitch = 0.72;
-        utter.rate = 0.94;
-      } else if (mood === 'celebrate') {
-        utter.pitch = 0.84;
-        utter.rate = 1.03;
-      } else {
-        utter.pitch = 0.76;
-        utter.rate = 0.98;
-      }
+      if (!this.cachedBrowserVoice) this.loadBrowserVoice();
+      if (this.cachedBrowserVoice) utter.voice = this.cachedBrowserVoice;
+      utter.pitch = mood === 'dramatic' ? 0.72 : 0.78;
+      utter.rate = mood === 'urgent' ? 1.1 : 0.96;
       utter.volume = 1;
       window.speechSynthesis.speak(utter);
     } catch {
-      // SpeechSynthesis may require prior user gesture in some browsers
+      // ignore
     }
   }
 
   stop() {
+    if (this.activeAbort) {
+      this.activeAbort.abort();
+      this.activeAbort = null;
+    }
+    if (this.currentAudio) {
+      this.currentAudio.pause();
+      this.currentAudio.currentTime = 0;
+      this.currentAudio = null;
+    }
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       window.speechSynthesis.cancel();
     }
