@@ -24,7 +24,7 @@ import type { ClientMessage, RoomState, ServerMessage } from '../../shared/types
 import { MINI_GAMES } from '../../shared/catalog';
 import { RoomSocket } from '../lib/socket';
 import { sfx } from '../lib/sound';
-import { santaVoice } from '../lib/santa';
+import { santaVoice, type SantaVoiceStatus } from '../lib/santa';
 import { SeatingCircle } from '../components/SeatingCircle';
 import { PlayerAvatar } from '../components/PlayerAvatar';
 import { FullscreenPrompt, FullscreenToggleButton } from '../components/FullscreenPrompt';
@@ -43,7 +43,7 @@ export function HostScreen({ roomCode, onExit }: HostScreenProps) {
   const [qrUrl, setQrUrl] = useState<string>('');
   const [sfxEnabled, setSfxEnabled] = useState(true);
   const [santaEnabled, setSantaEnabled] = useState(true);
-  const [aiSantaLive, setAiSantaLive] = useState<boolean | null>(null);
+  const [santaStatus, setSantaStatus] = useState<SantaVoiceStatus>({ mode: 'checking' });
   const [errorToast, setErrorToast] = useState<string | null>(null);
   const [gateSecsLeft, setGateSecsLeft] = useState(0);
   const [bombHoldPct, setBombHoldPct] = useState(0);
@@ -55,7 +55,7 @@ export function HostScreen({ roomCode, onExit }: HostScreenProps) {
   const joinUrl = `${window.location.origin}/?mode=join&room=${roomCode}`;
 
   useEffect(() => {
-    const unsub = santaVoice.onStatusChange(setAiSantaLive);
+    const unsub = santaVoice.onStatusChange(setSantaStatus);
     void santaVoice.checkStatus();
     return unsub;
   }, []);
@@ -779,16 +779,37 @@ export function HostScreen({ roomCode, onExit }: HostScreenProps) {
             />
           </button>
           <div className="min-w-0">
-            <div className="flex items-center gap-2 text-[9px] font-extrabold uppercase tracking-[0.2em] text-amber-300 leading-none mb-0.5">
+            <div className="flex items-center gap-2 text-[9px] font-extrabold uppercase tracking-[0.2em] text-amber-300 leading-none mb-0.5 flex-wrap">
               <span>Santa Claus · Live Announcer</span>
-              {aiSantaLive === true && (
+              {santaStatus.mode === 'ai-live' && (
                 <span className="rounded bg-emerald-500/25 border border-emerald-400/50 px-1.5 py-0.5 text-[8px] text-emerald-200">
-                  AI VOICE LIVE
+                  AI SANTA LIVE
                 </span>
               )}
-              {aiSantaLive === false && (
-                <span className="rounded bg-amber-500/20 border border-amber-300/40 px-1.5 py-0.5 text-[8px] text-amber-200">
-                  ADD GEMINI_API_KEY FOR REAL SANTA
+              {santaStatus.mode === 'synthesizing' && (
+                <span className="rounded bg-sky-500/25 border border-sky-400/50 px-1.5 py-0.5 text-[8px] text-sky-200 animate-pulse">
+                  SPEAKING AI SANTA...
+                </span>
+              )}
+              {santaStatus.mode === 'autoplay-blocked' && (
+                <span className="rounded bg-amber-400/30 border border-amber-300 px-1.5 py-0.5 text-[8px] text-amber-100 animate-pulse">
+                  CLICK SANTA TO UNLOCK AUDIO
+                </span>
+              )}
+              {santaStatus.mode === 'no-key' && (
+                <span
+                  title={santaStatus.detail}
+                  className="rounded bg-amber-500/20 border border-amber-300/40 px-1.5 py-0.5 text-[8px] text-amber-200"
+                >
+                  ROBOT FALLBACK · ADD GEMINI_API_KEY IN CLOUDFLARE
+                </span>
+              )}
+              {santaStatus.mode === 'ai-error' && (
+                <span
+                  title={santaStatus.detail}
+                  className="rounded bg-rose-500/30 border border-rose-400/60 px-1.5 py-0.5 text-[8px] text-rose-100 truncate max-w-[340px]"
+                >
+                  AI TTS ERR: {santaStatus.detail || 'Check key/quota'}
                 </span>
               )}
             </div>

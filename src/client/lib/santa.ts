@@ -1,19 +1,28 @@
 /**
  * Santa Voice Announcer for the Host TV Screen.
  * Primary: Live AI Santa Claus via Gemini 3.8 Flash TTS (`/api/santa-tts`) with Voice Design + client blob cache.
- * Fallback: Browser Web Speech API ONLY when GEMINI_API_KEY is not configured yet.
+ * Fallback: Browser Web Speech API ONLY when GEMINI_API_KEY is not configured on the Worker.
  */
 type SantaMood = 'jolly' | 'dramatic' | 'urgent' | 'celebrate';
+
+export interface SantaVoiceStatus {
+  mode: 'checking' | 'ai-live' | 'synthesizing' | 'autoplay-blocked' | 'ai-error' | 'no-key';
+  detail?: string;
+  model?: string;
+}
 
 class SantaVoiceAnnouncer {
   public enabled = true;
   public aiConfigured: boolean | null = null;
+  public status: SantaVoiceStatus = { mode: 'checking' };
+
   private lastSpokenId = -1;
   private currentAudio: HTMLAudioElement | null = null;
   private activeAbort: AbortController | null = null;
+  private pendingUnlockUrl: string | null = null;
   private audioCache = new Map<string, string>(); // key -> ObjectURL
   private cachedBrowserVoice: SpeechSynthesisVoice | null = null;
-  private statusListeners = new Set<(configured: boolean) => void>();
+  private statusListeners = new Set<(status: SantaVoiceStatus) => void>();
 
   constructor() {
     if (typeof window !== 'undefined') {
@@ -21,30 +30,54 @@ class SantaVoiceAnnouncer {
         this.loadBrowserVoice();
         window.speechSynthesis.onvoiceschanged = () => this.loadBrowserVoice();
       }
-      this.checkStatus();
+      const unlockHandler = () => {
+        if (this.pendingUnlockUrl && this.enabled) {
+          const url = this.pendingUnlockUrl;
+          this.pendingUnlockUrl = null;
+          this.playAudioUrl(url);
+        }
+      };
+      window.addEventListener('pointerdown', unlockHandler);
+      window.addEventListener('keydown', unlockHandler);
+      void this.checkStatus();
     }
+  }
+
+  private setStatus(next: SantaVoiceStatus) {
+    this.status = next;
+    this.statusListeners.forEach((fn) => fn(next));
   }
 
   async checkStatus(): Promise<boolean> {
     if (typeof window === 'undefined') return false;
     try {
-      const res = await fetch('/api/santa-status');
+      const res = await fetch('/api/santa-status', { cache: 'no-store' });
       if (res.ok) {
-        const data = (await res.json()) as { aiConfigured?: boolean };
+        const data = (await res.json()) as { aiConfigured?: boolean; model?: string };
         this.aiConfigured = Boolean(data.aiConfigured);
-        this.statusListeners.forEach((fn) => fn(this.aiConfigured!));
+        if (this.aiConfigured) {
+          if (this.status.mode === 'checking' || this.status.mode === 'no-key') {
+            this.setStatus({ mode: 'ai-live', model: data.model });
+          }
+        } else {
+          this.setStatus({
+            mode: 'no-key',
+            detail: 'Add GEMINI_API_KEY under Cloudflare Worker → Settings → Variables & Secrets',
+          });
+        }
         return this.aiConfigured;
       }
     } catch {
-      // ignore
+      // ignore network error during startup
     }
     this.aiConfigured = false;
+    this.setStatus({ mode: 'no-key', detail: 'Could not reach /api/santa-status' });
     return false;
   }
 
-  onStatusChange(fn: (configured: boolean) => void): () => void {
+  onStatusChange(fn: (status: SantaVoiceStatus) => void): () => void {
     this.statusListeners.add(fn);
-    if (this.aiConfigured !== null) fn(this.aiConfigured);
+    fn(this.status);
     return () => this.statusListeners.delete(fn);
   }
 
@@ -91,10 +124,16 @@ class SantaVoiceAnnouncer {
       return;
     }
 
-    // Try Live Gemini 3.8 Flash TTS AI Santa first!
-    if (this.aiConfigured !== false) {
+    // Ensure we know whether the Worker has GEMINI_API_KEY configured before deciding
+    if (this.aiConfigured === null) {
+      await this.checkStatus();
+    }
+
+    if (this.aiConfigured) {
       const controller = new AbortController();
       this.activeAbort = controller;
+      this.setStatus({ mode: 'synthesizing', model: this.status.model });
+
       try {
         const res = await fetch('/api/santa-tts', {
           method: 'POST',
@@ -104,12 +143,11 @@ class SantaVoiceAnnouncer {
         });
 
         if (res.ok) {
-          this.aiConfigured = true;
-          this.statusListeners.forEach((fn) => fn(true));
+          const usedModel = res.headers.get('X-Santa-Model') || 'gemini-3.8-flash-tts';
           const blob = await res.blob();
           if (controller.signal.aborted) return;
+
           const url = URL.createObjectURL(blob);
-          // Keep cache bounded to 35 clips
           if (this.audioCache.size >= 35) {
             const oldestKey = this.audioCache.keys().next().value;
             if (oldestKey) {
@@ -119,20 +157,42 @@ class SantaVoiceAnnouncer {
             }
           }
           this.audioCache.set(cacheKey, url);
+          this.setStatus({ mode: 'ai-live', model: usedModel });
           this.playAudioUrl(url);
           return;
         }
 
         if (res.status === 503) {
           this.aiConfigured = false;
-          this.statusListeners.forEach((fn) => fn(false));
+          this.setStatus({
+            mode: 'no-key',
+            detail: 'Add GEMINI_API_KEY as a Runtime Secret on Cloudflare Worker',
+          });
+          this.speakBrowserFallback(text, mood);
+          return;
         }
+
+        // Surface exact Gemini error instead of silently pretending AI voice is working!
+        let errDetail = `HTTP ${res.status}`;
+        try {
+          const errJson = (await res.json()) as { status?: number; detail?: string; error?: string };
+          errDetail = `${errJson.status || res.status}: ${errJson.detail || errJson.error || 'Gemini TTS error'}`;
+        } catch {
+          // ignore
+        }
+        console.error('[Santa AI TTS Error]', errDetail);
+        this.setStatus({ mode: 'ai-error', detail: errDetail.slice(0, 140) });
+        return;
       } catch (err) {
         if ((err as Error)?.name === 'AbortError') return;
+        const msg = (err as Error)?.message || 'Network error calling /api/santa-tts';
+        console.error('[Santa AI TTS Network Error]', msg);
+        this.setStatus({ mode: 'ai-error', detail: msg.slice(0, 140) });
+        return;
       }
     }
 
-    // Graceful fallback if GEMINI_API_KEY isn't configured yet
+    // Only use browser robot fallback when GEMINI_API_KEY is genuinely not configured yet
     this.speakBrowserFallback(text, mood);
   }
 
@@ -141,11 +201,29 @@ class SantaVoiceAnnouncer {
       const audio = new Audio(url);
       audio.volume = 1;
       this.currentAudio = audio;
-      audio.play().catch(() => {
-        // Autoplay policy may wait for first user gesture on page
-      });
-    } catch {
-      // ignore
+      audio
+        .play()
+        .then(() => {
+          if (this.status.mode === 'autoplay-blocked') {
+            this.setStatus({ mode: 'ai-live', model: this.status.model });
+          }
+        })
+        .catch((err: unknown) => {
+          const name = (err as Error)?.name || '';
+          if (name === 'NotAllowedError') {
+            this.pendingUnlockUrl = url;
+            this.setStatus({
+              mode: 'autoplay-blocked',
+              detail: 'Click anywhere or click Santa to unlock audio',
+              model: this.status.model,
+            });
+          } else {
+            console.error('[Santa Audio Playback Error]', err);
+            this.setStatus({ mode: 'ai-error', detail: `Audio playback failed: ${name || 'unknown'}` });
+          }
+        });
+    } catch (err) {
+      console.error('[Santa Audio Error]', err);
     }
   }
 
@@ -170,6 +248,7 @@ class SantaVoiceAnnouncer {
       this.activeAbort.abort();
       this.activeAbort = null;
     }
+    this.pendingUnlockUrl = null;
     if (this.currentAudio) {
       this.currentAudio.pause();
       this.currentAudio.currentTime = 0;

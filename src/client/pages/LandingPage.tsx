@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Tv, QrCode, Gamepad2, Bot, Users } from 'lucide-react';
 import { sfx } from '../lib/sound';
-import { santaVoice } from '../lib/santa';
 import { FullscreenPrompt } from '../components/FullscreenPrompt';
 
 interface LandingPageProps {
@@ -30,7 +29,6 @@ export function LandingPage({ onHost, onJoin, onArcade }: LandingPageProps) {
 
   const handleCreateRoom = async () => {
     sfx.jingleChime();
-    santaVoice.speakNow('Ho ho ho! Setting up your White Elephant Party TV screen!', 'jolly');
     setCreating(true);
     const code = await allocateCode();
     setCreating(false);
