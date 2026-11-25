@@ -1,7 +1,4 @@
 import asyncio
-import json
-import os
-import re
 from pathlib import Path
 import edge_tts
 
@@ -9,24 +6,25 @@ ROOT = Path(__file__).resolve().parent.parent
 OUT_DIR = ROOT / "public" / "audio" / "santa"
 OUT_DIR.mkdir(parents=True, exist_ok=True)
 
-# Deep, booming, warm grandfatherly Santa Claus neural voice settings
-VOICE = "en-US-ChristopherNeural"
-PITCH = "-12Hz"
-RATE = "-6%"
+# Lively, animated, warm older gentleman game-show host voice with upbeat party pacing!
+VOICE = "en-US-RogerNeural"
+PITCH = "-4Hz"
+RATE = "+12%"
+VOLUME = "+10%"
 
 CLIPS = {
-    **{f"p{i}": f"Player {i}" for i in range(1, 31)},
-    "lobby-welcome": "Welcome to the White Elephant Party! Grab your phones, scan the screen, and take your seats in the circle!",
+    **{f"p{i}": f"Player {i}!" for i in range(1, 31)},
+    "lobby-welcome": "Welcome to the White Elephant Party! Grab your phones, scan the screen, and hop into the circle!",
     "player-joined": "just pulled up a chair to the gift circle!",
     "seats-locked": "Seating circle is locked in! Check your neighbors, because gifts are about to fly!",
-    "game-start-hohoho": "Ho, ho, ho! Merry Christmas! Let the White Elephant Gift Exchange begin!",
+    "game-start-hohoho": "Ho, ho, ho! Merry Christmas everybody! Let the White Elephant Gift Exchange begin!",
     "round-shuffle": "New round of The Shuffle! Get ready for chaos swaps and group passes!",
     "round-middle": "Mini-games are unlocked! Time for steals and secret gift peeks!",
-    "round-finale": "Sudden Death Finale! Final steals and final chaos! Make every move count!",
-    "bonus-deal": "Every player just received one secret Bonus Card on their phone! Save it for the perfect moment!",
+    "round-finale": "Sudden Death Finale! Final steals, final chaos! Make every single move count!",
+    "bonus-deal": "Every player just got one secret Bonus Card on their phone! Save it for the perfect moment!",
     "game-paused": "paused the game! Hold the sleigh!",
-    "game-resumed": "resumed the party! Let us keep going!",
-    "big-reveal": "The final bell has rung! Everybody grab the wrapped gift in your lap. Three, two, one, unwrap your presents!",
+    "game-resumed": "resumed the party! Let's keep rolling!",
+    "big-reveal": "The final bell has rung! Grab the wrapped gift in your lap! Three! Two! One! Unwrap your presents!",
     "arcade-welcome": "Welcome to the Holiday Mini-Game Arcade! Pick any game to practice!",
     "mic-back": "Santa is back on the microphone!",
     "chaos-conveyor-left-1": "All aboard the Conveyor Belt! Pass your gift one seat to the left!",
@@ -58,7 +56,7 @@ CLIPS = {
     "mg-defused": "snipped the right wire and defused the holiday bomb!",
     "mg-defuse-boom": "Kaboom! The bomb exploded! Secretly pick which gift you want on your phone!",
     "mg-defuse-sweep": "Clean sweep! All three players picked different gifts! Swap right now!",
-    "mg-defuse-tie": "It is a tie for the same gift! Shake your phones to roll the dice!",
+    "mg-defuse-tie": "It's a tie for the same gift! Shake your phones to roll the dice!",
     "mg-defuse-first": "rolled highest and gets first pick!",
     "wins-game": "wins the mini-game! Choose your gift reward on your phone!",
     "wins-practice": "wins the practice match! Ready for another round?",
@@ -92,12 +90,13 @@ SEM = asyncio.Semaphore(8)
 
 async def gen_one(clip_id: str, text: str) -> tuple[str, int]:
     out_path = OUT_DIR / f"{clip_id}.mp3"
-    pitch = "-14Hz" if clip_id == "game-start-hohoho" else PITCH
-    rate = "-8%" if clip_id == "game-start-hohoho" else ("+2%" if clip_id.startswith("p") or clip_id == "vs" else RATE)
+    is_short = clip_id.startswith("p") and clip_id[1:].isdigit()
+    pitch = "-5Hz" if clip_id == "game-start-hohoho" else PITCH
+    rate = "+6%" if clip_id == "game-start-hohoho" else ("+16%" if (is_short or clip_id == "vs") else RATE)
     async with SEM:
         for attempt in range(3):
             try:
-                comm = edge_tts.Communicate(text, voice=VOICE, pitch=pitch, rate=rate)
+                comm = edge_tts.Communicate(text, voice=VOICE, pitch=pitch, rate=rate, volume=VOLUME)
                 await comm.save(str(out_path))
                 size = out_path.stat().st_size
                 if size > 500:
@@ -113,7 +112,7 @@ async def main():
     tasks = [gen_one(cid, text) for cid, text in CLIPS.items()]
     results = await asyncio.gather(*tasks)
     total_bytes = sum(sz for _, sz in results)
-    print(f"Generated {len(results)} Santa voice clips ({total_bytes / 1024:.1f} KB total) in {OUT_DIR}")
+    print(f"Generated {len(results)} lively Santa voice clips ({total_bytes / 1024:.1f} KB total) in {OUT_DIR}")
 
 
 if __name__ == "__main__":
