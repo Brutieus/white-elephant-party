@@ -28,8 +28,10 @@ import { santaVoice } from '../lib/santa';
 import { MiniGameController } from '../minigames/MiniGameController';
 import { MiniGameHostView } from '../minigames/MiniGameHostView';
 import { QuickDrawHostOverlay } from '../components/QuickDrawHostOverlay';
+import { StackerHostOverlay } from '../components/StackerHostOverlay';
 import { SeatingCircle } from '../components/SeatingCircle';
 import { AVATAR_3D_LIST, PlayerAvatar } from '../components/PlayerAvatar';
+import { FullscreenPrompt, FullscreenToggleButton } from '../components/FullscreenPrompt';
 
 interface ArcadePracticePageProps {
   roomCode: string;
@@ -118,21 +120,22 @@ export function ArcadePracticePage({ roomCode, initialMode, onExit }: ArcadePrac
   const launchGame = (gameId: MiniGameId) => {
     sfx.jingleChime();
     setLastGameId(gameId);
+    setShowInvite(false);
     send({ type: 'practice-launch', gameId, saboteurEffect: saboteurTest });
   };
 
   // Optional quick name picker when entering "Play with Friends"
   if (!entered) {
     return (
-      <div className="min-h-[100dvh] flex flex-col items-center justify-center px-4 py-8">
+      <div className="h-[100dvh] w-screen overflow-hidden flex flex-col items-center justify-center px-4 py-4">
         <div className="w-full max-w-md">
           <button
             onClick={onExit}
-            className="mb-4 inline-flex items-center gap-1.5 text-xs font-bold text-amber-200/80 hover:text-white"
+            className="mb-3 inline-flex items-center gap-1.5 text-xs font-bold text-amber-200/80 hover:text-white"
           >
             <ArrowLeft className="h-3.5 w-3.5" /> Back to Main Menu
           </button>
-          <div className="glass-card rounded-3xl p-6 space-y-5">
+          <div className="glass-card rounded-3xl p-6 space-y-4">
             <div className="text-center">
               <div className="text-4xl mb-1">🎮</div>
               <h1 className="font-display text-3xl font-extrabold text-amber-100">
@@ -153,7 +156,7 @@ export function ArcadePracticePage({ roomCode, initialMode, onExit }: ArcadePrac
                   maxLength={18}
                   value={playerName}
                   onChange={(e) => setPlayerName(e.target.value)}
-                  className="w-full rounded-xl border border-amber-300/35 bg-[#071512] px-4 py-3 text-sm font-bold text-white focus:border-amber-400 focus:outline-none"
+                  className="w-full rounded-xl border border-amber-300/35 bg-[#071512] px-4 py-2.5 text-sm font-bold text-white focus:border-amber-400 focus:outline-none"
                 />
               </div>
 
@@ -176,7 +179,7 @@ export function ArcadePracticePage({ roomCode, initialMode, onExit }: ArcadePrac
                       <img
                         src={av.src}
                         alt={av.label}
-                        className="h-11 w-11 rounded-full object-cover border border-amber-200/60"
+                        className="h-10 w-10 rounded-full object-cover border border-amber-200/60"
                       />
                       <span className="text-[9px] font-bold text-amber-100 truncate max-w-full">
                         {av.label}
@@ -192,7 +195,7 @@ export function ArcadePracticePage({ roomCode, initialMode, onExit }: ArcadePrac
                 sfx.jingleChime();
                 setEntered(true);
               }}
-              className="w-full rounded-2xl bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-500 py-4 text-base font-extrabold text-amber-950 shadow-xl"
+              className="w-full rounded-2xl bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-500 py-3.5 text-base font-extrabold text-amber-950 shadow-xl"
             >
               🎄 Open Arcade Room {roomCode}
             </button>
@@ -204,7 +207,7 @@ export function ArcadePracticePage({ roomCode, initialMode, onExit }: ArcadePrac
 
   if (!state || !myPlayerId) {
     return (
-      <div className="min-h-[100dvh] flex items-center justify-center px-4">
+      <div className="h-[100dvh] w-screen overflow-hidden flex items-center justify-center px-4">
         <div className="glass-card rounded-3xl px-8 py-6 text-center">
           <div className="text-4xl mb-2 animate-bounce">🎮</div>
           <div className="font-display text-xl font-bold">Loading Mini-Game Arcade {roomCode}...</div>
@@ -217,96 +220,101 @@ export function ArcadePracticePage({ roomCode, initialMode, onExit }: ArcadePrac
   const inGame = state.phase === 'minigame' && Boolean(state.miniGame);
   const isResults = inGame && state.miniGame?.stage === 'results';
   const defuseDone = inGame && state.miniGame?.defuse?.explosionStage === 'done';
+  const winnerPlayer = state.miniGame?.winnerId ? state.players[state.miniGame.winnerId] : null;
 
   return (
-    <div className="min-h-[100dvh] max-w-[1440px] mx-auto px-4 py-4 space-y-5">
-      {/* Top Arcade Header */}
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
+    <div className="h-[100dvh] w-screen overflow-hidden flex flex-col max-w-[1920px] mx-auto px-4 lg:px-5 py-3 gap-2.5">
+      <FullscreenPrompt />
+
+      {/* LOCKED COMPACT ARCADE HEADER */}
+      <header className="h-11 shrink-0 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5 min-w-0">
           <button
             onClick={onExit}
-            className="rounded-xl bg-white/5 border border-white/15 px-3 py-2 text-xs font-bold text-amber-100 hover:bg-white/10 inline-flex items-center gap-1.5"
+            className="rounded-xl bg-white/10 border border-white/15 px-3 py-1.5 text-xs font-bold text-amber-100 hover:bg-white/15 inline-flex items-center gap-1.5 shrink-0"
           >
-            <ArrowLeft className="h-4 w-4" /> Home
+            <ArrowLeft className="h-3.5 w-3.5" /> Home
           </button>
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="font-display text-xl md:text-2xl font-extrabold text-amber-100 flex items-center gap-2">
-                <Gamepad2 className="h-5 w-5 text-amber-300" /> Mini-Game Arcade &amp; Practice
-              </h1>
-              <span className="rounded-lg bg-amber-400/20 border border-amber-300/40 px-2.5 py-0.5 text-xs font-extrabold tracking-widest text-amber-200">
-                ROOM {state.roomCode}
-              </span>
-              <span className={`h-2.5 w-2.5 rounded-full ${connected ? 'bg-emerald-400' : 'bg-rose-500'}`} />
-            </div>
-            <p className="text-xs text-amber-100/70">
-              Practice solo against bots or invite friends to join Room {state.roomCode} on their phones!
-            </p>
-          </div>
+          <h1 className="font-display text-lg lg:text-xl font-extrabold text-amber-100 flex items-center gap-2 truncate">
+            <Gamepad2 className="h-5 w-5 text-amber-300 shrink-0" /> Mini-Game Arcade
+          </h1>
+          <span className="rounded-lg bg-amber-400/20 border border-amber-300/40 px-2.5 py-0.5 text-xs font-extrabold tracking-widest text-amber-200 shrink-0">
+            ROOM {state.roomCode}
+          </span>
+          <span className={`h-2 w-2 rounded-full shrink-0 ${connected ? 'bg-emerald-400' : 'bg-rose-500'}`} />
         </div>
 
-        <div className="flex items-center gap-2 flex-wrap">
-          <button
-            onClick={() => setShowInvite((v) => !v)}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500/20 border border-emerald-400/40 px-3 py-2 text-xs font-bold text-emerald-100 hover:bg-emerald-500/30"
-          >
-            <Users className="h-3.5 w-3.5" /> {showInvite ? 'Hide Invite QR' : 'Invite Friends (QR)'}
-          </button>
+        <div className="flex items-center gap-2 shrink-0">
+          {!inGame && (
+            <button
+              onClick={() => setShowInvite((v) => !v)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500/20 border border-emerald-400/40 px-3 py-1.5 text-xs font-bold text-emerald-100 hover:bg-emerald-500/30"
+            >
+              <Users className="h-3.5 w-3.5" /> {showInvite ? 'Hide QR' : 'Invite Friends (QR)'}
+            </button>
+          )}
           <a
             href={joinUrl}
             target="_blank"
             rel="noreferrer"
-            className="inline-flex items-center gap-1.5 rounded-xl bg-white/5 border border-white/15 px-3 py-2 text-xs font-bold text-amber-100 hover:bg-white/10"
+            className="hidden sm:inline-flex items-center gap-1.5 rounded-xl bg-white/10 border border-white/15 px-3 py-1.5 text-xs font-bold text-amber-100 hover:bg-white/15"
           >
-            <ExternalLink className="h-3.5 w-3.5" /> Open 2nd Player Tab
+            <ExternalLink className="h-3.5 w-3.5" /> 2nd Player Tab
           </a>
+          <FullscreenToggleButton />
           {inGame && (
-            <button
-              onClick={() => send({ type: 'practice-return-lobby' })}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-3.5 py-2 text-xs font-extrabold text-amber-950"
-            >
-              🎮 All 19 Games
-            </button>
+            <>
+              {lastGameId && (isResults || defuseDone) && (
+                <button
+                  onClick={() => launchGame(lastGameId)}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-400 to-teal-500 px-3.5 py-1.5 text-xs font-extrabold text-emerald-950 shadow"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" /> Play Again
+                </button>
+              )}
+              <button
+                onClick={() => send({ type: 'practice-return-lobby' })}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-3.5 py-1.5 text-xs font-extrabold text-amber-950 shadow"
+              >
+                🎮 All 19 Games
+              </button>
+            </>
           )}
         </div>
       </header>
 
-      {/* Collapsible Invite Friends QR & Roster Strip */}
-      {showInvite && (
+      {/* Collapsible Invite Friends QR & Roster Strip (Only when browsing gallery) */}
+      {!inGame && showInvite && (
         <motion.div
-          initial={{ opacity: 0, y: -8 }}
+          initial={{ opacity: 0, y: -6 }}
           animate={{ opacity: 1, y: 0 }}
-          className="glass-card rounded-3xl p-4 flex flex-col md:flex-row items-center justify-between gap-4"
+          className="shrink-0 glass-card rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-3"
         >
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-3">
             {qrUrl && (
               <img
                 src={qrUrl}
                 alt="Arcade room QR code"
-                className="h-24 w-24 rounded-2xl border-2 border-amber-300/60 bg-white p-1 shrink-0"
+                className="h-16 w-16 rounded-xl border-2 border-amber-300/60 bg-white p-1 shrink-0"
               />
             )}
             <div>
-              <div className="text-[11px] font-extrabold uppercase tracking-widest text-emerald-300">
-                Play Mini-Games With Friends!
-              </div>
-              <div className="font-display text-2xl font-extrabold text-white">
+              <div className="font-display text-lg font-extrabold text-white leading-tight">
                 Room Code: <span className="text-amber-300 tracking-widest">{state.roomCode}</span>
               </div>
-              <p className="text-xs text-amber-100/75 mt-0.5">
-                Friends scan this QR code (or tap <strong>Join on Your Phone</strong> on the home screen &amp; enter{' '}
-                <strong>{state.roomCode}</strong>) — they’ll play every mini-game you launch live!
+              <p className="text-xs text-amber-100/75">
+                Friends scan this QR code on their phones to play every mini-game you launch live!
               </p>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
             {state.seatOrder.map((pid) => {
               const p = state.players[pid];
               return (
                 <div
                   key={pid}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-white/5 border border-white/15 px-3 py-1.5 text-xs font-bold"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-white/5 border border-white/15 px-2.5 py-1 text-xs font-bold"
                 >
                   <PlayerAvatar avatar={p.avatar} size="xs" />
                   <span>
@@ -316,7 +324,7 @@ export function ArcadePracticePage({ roomCode, initialMode, onExit }: ArcadePrac
                   {p.isBot && (
                     <button
                       onClick={() => send({ type: 'remove-player', playerId: pid })}
-                      className="text-rose-300/70 hover:text-rose-200 ml-1"
+                      className="text-rose-300/70 hover:text-rose-200 ml-0.5"
                       title="Remove bot"
                     >
                       <Trash2 className="h-3 w-3" />
@@ -330,78 +338,93 @@ export function ArcadePracticePage({ roomCode, initialMode, onExit }: ArcadePrac
                 sfx.pop();
                 send({ type: 'add-bot' });
               }}
-              className="inline-flex items-center gap-1 rounded-xl bg-amber-400/20 border border-amber-300/40 px-3 py-1.5 text-xs font-extrabold text-amber-200 hover:bg-amber-400/30"
+              className="inline-flex items-center gap-1 rounded-xl bg-amber-400/20 border border-amber-300/40 px-2.5 py-1 text-xs font-extrabold text-amber-200 hover:bg-amber-400/30"
             >
-              <Bot className="h-3.5 w-3.5" /> + Add Bot
+              <Bot className="h-3.5 w-3.5" /> + Bot
             </button>
           </div>
         </motion.div>
       )}
 
-      {/* ACTIVE MINI-GAME SPLIT ARENA (Playable Controller + Live Host TV View Side-by-Side!) */}
+      {/* LOCKED 16:9 ACTIVE MINI-GAME SPLIT ARENA (ZERO PAGE SCROLLING!) */}
       {inGame ? (
-        <div className="space-y-4">
+        <div className="flex-1 min-h-0 flex flex-col gap-2 overflow-hidden">
           {(isResults || defuseDone) && (
-            <div className="glass-card rounded-2xl p-4 border-2 border-amber-400/60 flex flex-wrap items-center justify-between gap-3">
-              <div className="font-display text-xl font-extrabold text-amber-200 flex items-center gap-2">
-                <Sparkles className="h-5 w-5 text-amber-300" />
-                {state.miniGame?.winnerId
-                  ? `🏆 ${state.players[state.miniGame.winnerId]?.avatar} ${state.players[state.miniGame.winnerId]?.name} Won!`
-                  : 'Round Complete!'}
+            <div className="shrink-0 glass-card rounded-2xl px-4 py-2 border-2 border-amber-400/60 flex items-center justify-between gap-3">
+              <div className="font-display text-base lg:text-lg font-extrabold text-amber-200 flex items-center gap-2 truncate">
+                <Sparkles className="h-4 w-4 text-amber-300 shrink-0" />
+                {winnerPlayer && <PlayerAvatar avatar={winnerPlayer.avatar} size="xs" />}
+                <span>{winnerPlayer ? `🏆 ${winnerPlayer.name} Won!` : 'Round Complete!'}</span>
               </div>
-              <div className="flex items-center gap-2.5">
+              <div className="flex items-center gap-2 shrink-0">
                 {lastGameId && (
                   <button
                     onClick={() => launchGame(lastGameId)}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-400 to-teal-500 px-5 py-2.5 text-sm font-extrabold text-emerald-950 shadow-lg"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-400 to-teal-500 px-4 py-1.5 text-xs font-extrabold text-emerald-950 shadow"
                   >
-                    <RotateCcw className="h-4 w-4" /> Play Again
+                    <RotateCcw className="h-3.5 w-3.5" /> Play Again
                   </button>
                 )}
                 <button
                   onClick={() => send({ type: 'practice-return-lobby' })}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-5 py-2.5 text-sm font-extrabold text-amber-950 shadow-lg"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-4 py-1.5 text-xs font-extrabold text-amber-950 shadow"
                 >
-                  <Gamepad2 className="h-4 w-4" /> Pick Another Game
+                  <Gamepad2 className="h-3.5 w-3.5" /> Pick Another Game
                 </button>
               </div>
             </div>
           )}
 
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-            {/* Your Playable Controller */}
-            <div className="lg:col-span-5">
-              <div className="text-[11px] font-extrabold uppercase tracking-widest text-emerald-300 mb-2">
-                📱 Your Controller
+          <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch overflow-hidden">
+            {/* Left Column: 9:16 Fitted Playable Phone Viewport (Fits 100% inside 16:9 height with ZERO scroll!) */}
+            <div className="lg:col-span-5 h-full min-h-0 flex flex-col items-center overflow-hidden">
+              <div className="shrink-0 w-full flex items-center justify-between text-[10px] font-extrabold uppercase tracking-widest text-emerald-300 mb-1 px-1">
+                <span>📱 Your Phone Controller</span>
+                <span className="text-amber-200/75">{MINI_GAMES[state.miniGame!.gameId].name}</span>
               </div>
-              <MiniGameController state={state} myPlayerId={myPlayerId} send={send} embedded />
+              <div className="flex-1 min-h-0 w-full flex items-center justify-center overflow-hidden">
+                <div className="h-full max-h-full aspect-[9/16] max-w-full w-auto flex flex-col overflow-hidden">
+                  <MiniGameController state={state} myPlayerId={myPlayerId} send={send} embedded />
+                </div>
+              </div>
             </div>
 
-            {/* Live Host Arena / Leaderboard / Voting Gallery / Simon Prompt */}
-            <div className="lg:col-span-7">
-              <div className="text-[11px] font-extrabold uppercase tracking-widest text-amber-300 mb-2">
+            {/* Right Column: Locked 16:9 Live Host TV Preview */}
+            <div className="hidden lg:flex lg:col-span-7 h-full min-h-0 flex-col overflow-hidden">
+              <div className="shrink-0 text-[10px] font-extrabold uppercase tracking-widest text-amber-300 mb-1 px-1">
                 📺 Live Host TV Preview
               </div>
-              {state.miniGame?.gameId === 'quick-draw' ? (
-                <div className="relative h-[640px] rounded-3xl glass-card flex items-center justify-center overflow-hidden p-4">
-                  <SeatingCircle state={state} compact highlightIds={state.miniGame.participantIds} />
-                  <QuickDrawHostOverlay state={state} />
-                </div>
-              ) : (
-                <MiniGameHostView
-                  state={state}
-                  onForceEnd={() => send({ type: 'mg-force-end' })}
-                />
-              )}
+              <div className="flex-1 min-h-0 relative rounded-3xl glass-card flex items-center justify-center overflow-hidden p-3">
+                {state.miniGame?.gameId === 'quick-draw' ? (
+                  <>
+                    <SeatingCircle state={state} compact highlightIds={state.miniGame.participantIds} />
+                    <QuickDrawHostOverlay state={state} />
+                  </>
+                ) : state.miniGame?.gameId === 'present-stacker' ? (
+                  <>
+                    <SeatingCircle state={state} compact highlightIds={state.miniGame.participantIds} />
+                    <StackerHostOverlay state={state} />
+                  </>
+                ) : (
+                  <div className="w-full h-full overflow-y-auto flex items-center justify-center p-2">
+                    <div className="w-full">
+                      <MiniGameHostView
+                        state={state}
+                        onForceEnd={() => send({ type: 'mg-force-end' })}
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         </div>
       ) : (
-        /* 19 MINI-GAME SELECTOR GALLERY */
-        <div className="space-y-4">
+        /* 19 MINI-GAME SELECTOR GALLERY (Locked 16:9 Outer Shell, Internal Card Grid Scroll Only if Needed) */
+        <div className="flex-1 min-h-0 flex flex-col gap-3 overflow-hidden">
           {/* Controls bar: Category Filter + Roster Quick Add + Saboteur Test Toggle */}
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap gap-2">
+          <div className="shrink-0 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap gap-1.5">
               {[
                 { id: 'all', label: 'All 19 Games' },
                 { id: 'arcade', label: '⚡ Arcade & Reflex (10)' },
@@ -411,7 +434,7 @@ export function ArcadePracticePage({ roomCode, initialMode, onExit }: ArcadePrac
                 <button
                   key={tab.id}
                   onClick={() => setFilter(tab.id as 'all' | MiniGameCategory)}
-                  className={`rounded-xl px-4 py-2 text-xs font-extrabold border transition ${
+                  className={`rounded-xl px-3.5 py-1.5 text-xs font-extrabold border transition ${
                     filter === tab.id
                       ? 'bg-amber-400 text-amber-950 border-amber-300'
                       : 'bg-white/5 text-amber-100 border-white/15 hover:bg-white/10'
@@ -423,9 +446,9 @@ export function ArcadePracticePage({ roomCode, initialMode, onExit }: ArcadePrac
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <div className="inline-flex items-center gap-1.5 rounded-xl bg-white/5 border border-white/15 px-3 py-1.5 text-xs">
+              <div className="inline-flex items-center gap-1.5 rounded-xl bg-white/5 border border-white/15 px-2.5 py-1 text-xs">
                 <Flame className="h-3.5 w-3.5 text-rose-400" />
-                <span className="text-amber-100/80 font-bold">Test Saboteur:</span>
+                <span className="text-amber-100/80 font-bold">Saboteur:</span>
                 {([null, 'shrink', 'invert', 'wobble'] as Array<SaboteurEffect | null>).map((eff) => (
                   <button
                     key={eff || 'off'}
@@ -446,7 +469,7 @@ export function ArcadePracticePage({ roomCode, initialMode, onExit }: ArcadePrac
                   sfx.pop();
                   send({ type: 'add-bot' });
                 }}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 border border-white/15 px-3 py-2 text-xs font-bold text-white hover:bg-white/15"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 border border-white/15 px-3 py-1.5 text-xs font-bold text-white hover:bg-white/15"
               >
                 <Bot className="h-3.5 w-3.5 text-emerald-300" /> Players: {state.seatOrder.length} (+Bot)
               </button>
@@ -454,41 +477,55 @@ export function ArcadePracticePage({ roomCode, initialMode, onExit }: ArcadePrac
           </div>
 
           {/* Mini-Game Cards Grid */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-            {visibleGames.map((gid) => {
-              const m = MINI_GAMES[gid];
-              const badgeColor =
-                m.category === 'arcade'
-                  ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/35'
-                  : m.category === 'social'
-                    ? 'bg-violet-500/20 text-violet-200 border-violet-400/35'
-                    : 'bg-amber-500/20 text-amber-200 border-amber-400/35';
-              return (
-                <motion.div
-                  key={gid}
-                  whileHover={{ y: -3 }}
-                  className="glass-card rounded-3xl p-5 flex flex-col justify-between gap-4 border-white/15 hover:border-amber-300/50 transition"
-                >
-                  <div>
-                    <div className="flex items-start justify-between gap-2 mb-2">
-                      <span className="text-4xl">{m.emoji}</span>
-                      <span className={`rounded-full border px-2.5 py-0.5 text-[10px] font-extrabold uppercase ${badgeColor}`}>
-                        {m.category === 'arcade' ? '1v1 Arcade' : m.category === 'social' ? 'Social Vote' : '3–4 Brawl'}
-                      </span>
-                    </div>
-                    <h3 className="font-display text-lg font-extrabold text-white">{m.name}</h3>
-                    <p className="text-xs text-amber-100/75 mt-1 leading-relaxed">{m.tagline}</p>
-                  </div>
-
-                  <button
-                    onClick={() => launchGame(gid)}
-                    className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-amber-400 to-yellow-500 py-2.5 text-sm font-extrabold text-amber-950 shadow hover:brightness-105 active:scale-95 transition"
+          <div className="flex-1 min-h-0 overflow-y-auto pr-1">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-3 pb-2">
+              {visibleGames.map((gid) => {
+                const m = MINI_GAMES[gid];
+                const badgeColor =
+                  m.category === 'arcade'
+                    ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/35'
+                    : m.category === 'social'
+                      ? 'bg-violet-500/20 text-violet-200 border-violet-400/35'
+                      : 'bg-amber-500/20 text-amber-200 border-amber-400/35';
+                return (
+                  <motion.div
+                    key={gid}
+                    whileHover={{ y: -2 }}
+                    className="glass-card rounded-3xl p-4 flex flex-col justify-between gap-3 border-white/15 hover:border-amber-300/60 transition"
                   >
-                    <Play className="h-4 w-4 fill-current" /> Play Now ({m.durationSec}s)
-                  </button>
-                </motion.div>
-              );
-            })}
+                    <div>
+                      <div className="flex items-start justify-between gap-2 mb-2.5">
+                        {m.iconSrc ? (
+                          <img
+                            src={m.iconSrc}
+                            alt={m.name}
+                            className="h-14 w-14 rounded-2xl object-cover border-2 border-amber-300/80 shadow-[0_6px_16px_rgba(0,0,0,0.45)]"
+                          />
+                        ) : (
+                          <div className="h-14 w-14 rounded-2xl bg-white/5 border border-white/15 flex items-center justify-center text-3xl">
+                            {m.emoji}
+                          </div>
+                        )}
+                        <span className={`rounded-full border px-2.5 py-0.5 text-[10px] font-extrabold uppercase ${badgeColor}`}>
+                          {m.category === 'arcade' ? '1v1 Arcade' : m.category === 'social' ? 'Social Vote' : '3–4 Brawl'}
+                        </span>
+                      </div>
+                      <h3 className="font-display text-base lg:text-lg font-extrabold text-white leading-snug">
+                        {m.name}
+                      </h3>
+                      <p className="text-xs text-amber-100/75 mt-1 leading-relaxed line-clamp-2">{m.tagline}</p>
+                    </div>
+
+                    <button
+                      onClick={() => launchGame(gid)}
+                      className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-amber-400 to-yellow-500 py-2 text-xs lg:text-sm font-extrabold text-amber-950 shadow hover:brightness-105 active:scale-95 transition"
+                    >
+                      <Play className="h-3.5 w-3.5 fill-current" /> Play Now ({m.durationSec}s)
+                    </button>
+                  </motion.div>
+                );
+              })}
+            </div>
           </div>
         </div>
       )}

@@ -90,7 +90,15 @@ export function GameAnnouncementOverlay({
         </div>
 
         <div className="text-center md:text-left">
-          <div className="text-5xl mb-1">{meta.emoji}</div>
+          {meta.iconSrc ? (
+            <img
+              src={meta.iconSrc}
+              alt={meta.name}
+              className="mx-auto md:mx-0 h-20 w-20 rounded-2xl object-cover border-2 border-amber-300 shadow-lg mb-2"
+            />
+          ) : (
+            <div className="text-5xl mb-1">{meta.emoji}</div>
+          )}
           <h2 className="font-display text-3xl md:text-4xl font-extrabold text-white">{meta.name}</h2>
           <p className="text-amber-100/80 text-sm md:text-base mt-1 max-w-xl">{meta.tagline}</p>
         </div>
@@ -212,7 +220,11 @@ export function GameAnnouncementOverlay({
                             : 'border-white/15 bg-white/5 text-amber-100/80'
                         }`}
                       >
-                        <span className="text-base">{m.emoji}</span>
+                        {m.iconSrc ? (
+                          <img src={m.iconSrc} alt={m.name} className="h-6 w-6 rounded-md object-cover shrink-0" />
+                        ) : (
+                          <span className="text-base">{m.emoji}</span>
+                        )}
                         <span className="truncate">{m.name}</span>
                       </button>
                     );

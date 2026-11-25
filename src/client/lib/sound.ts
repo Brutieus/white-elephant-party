@@ -135,6 +135,43 @@ class FestiveSoundEngine {
     this.playTone(880, 0.12, 'triangle', 0.18, 0.03);
     this.playTone(1318.5, 0.22, 'triangle', 0.2, 0.09);
   }
+
+  clawRelease() {
+    // Mechanical crane latch release click
+    this.playTone(460, 0.045, 'square', 0.11, 0);
+    this.playTone(310, 0.065, 'triangle', 0.14, 0.03);
+  }
+
+  boxThud(sizeFactor = 1) {
+    // Heavy, solid wrapped gift landing on oak wood / cardboard (zero bounce feel)
+    const base = Math.max(65, Math.min(140, 105 / sizeFactor));
+    this.playTone(base, 0.14, 'sine', 0.24, 0);
+    this.playTone(base * 1.65, 0.06, 'triangle', 0.11, 0.01);
+  }
+
+  boxFallOff() {
+    // Descending whoosh when a box rolls off the edge of the table
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(380, now);
+    osc.frequency.exponentialRampToValueAtTime(115, now + 0.28);
+    gain.gain.setValueAtTime(0.14, now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.3);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.32);
+  }
+
+  finishLineHoldTick(progressPct: number) {
+    // Shimmering crystalline chime rising in pitch over the 1.5s hold!
+    const freq = 660 + Math.min(1, progressPct / 100) * 520;
+    this.playTone(freq, 0.11, 'sine', 0.14, 0);
+  }
 }
 
 export const sfx = new FestiveSoundEngine();

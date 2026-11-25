@@ -1,185 +1,900 @@
 import { useEffect, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, ArrowDown } from 'lucide-react';
+import Matter from 'matter-js';
+import { motion, AnimatePresence } from 'framer-motion';
+import { ArrowDown, Trophy, Sparkles } from 'lucide-react';
+import type { ClientMessage, MiniGameState, RoomState } from '../../../shared/types';
 import { sfx } from '../../lib/sound';
+import { MiniGameStartModal } from '../../components/MiniGameStartModal';
 
 interface Props {
-  onScore: (score: number, finished?: boolean, eliminated?: boolean, statusText?: string) => void;
+  state: RoomState;
+  mg: MiniGameState | null; // null while in 7s 'game-announce' Bonus Card window!
+  myPlayerId: string;
+  send: (msg: ClientMessage) => void;
+  saboteurClass?: string;
+  embedded?: boolean;
 }
 
-const COLS = 7;
-const BOX_W = 40;
-const BOX_H = 30;
-const COLORS = ['#dc2626', '#059669', '#d97706', '#2563eb', '#9333ea'];
+interface GiftStyle {
+  id: string;
+  bg: string;
+  bgDark: string;
+  ribbon: string;
+  pattern: 'trees' | 'stripes' | 'stars' | 'dots' | 'plaid' | 'ivory';
+}
 
-export function PresentStacker({ onScore }: Props) {
-  const [showIntro, setShowIntro] = useState(true);
-  const [height, setHeight] = useState(0);
-  const [toppled, setToppled] = useState(false);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
+interface GiftSpec {
+  sizeLabel: 'S' | 'M' | 'L' | 'W';
+  wRatio: number; // fraction of canvas width
+  hRatio: number; // fraction of canvas height
+  style: GiftStyle;
+}
 
-  const gameRef = useRef({
-    stackCols: [3], // base present at center column 3
-    activeCol: 3,
-    activeY: 20,
-    speed: 2.2,
-    toppled: false,
-    score: 0,
-  });
+const GIFT_STYLES: GiftStyle[] = [
+  { id: 'trees', bg: '#3f6e33', bgDark: '#2b4d22', ribbon: '#d92626', pattern: 'trees' },
+  { id: 'stripes', bg: '#d93829', bgDark: '#9e2116', ribbon: '#4ea843', pattern: 'stripes' },
+  { id: 'stars', bg: '#2563b0', bgDark: '#19447a', ribbon: '#f5b82e', pattern: 'stars' },
+  { id: 'dots', bg: '#5a8f35', bgDark: '#3d6323', ribbon: '#e03131', pattern: 'dots' },
+  { id: 'plaid', bg: '#b82525', bgDark: '#7d1515', ribbon: '#f2c94c', pattern: 'plaid' },
+  { id: 'ivory', bg: '#f4ece1', bgDark: '#d6c8b4', ribbon: '#c92a2a', pattern: 'ivory' },
+];
 
-  useEffect(() => {
-    const t = setTimeout(() => setShowIntro(false), 2100);
-    return () => clearTimeout(t);
-  }, []);
+const SIZE_PRESETS: Array<{ sizeLabel: GiftSpec['sizeLabel']; wRatio: number; hRatio: number }> = [
+  { sizeLabel: 'L', wRatio: 0.19, hRatio: 0.068 },
+  { sizeLabel: 'M', wRatio: 0.15, hRatio: 0.064 },
+  { sizeLabel: 'S', wRatio: 0.118, hRatio: 0.058 },
+  { sizeLabel: 'W', wRatio: 0.205, hRatio: 0.052 },
+];
 
-  const move = (delta: -1 | 1) => {
-    if (showIntro || gameRef.current.toppled) return;
-    gameRef.current.activeCol = Math.max(0, Math.min(COLS - 1, gameRef.current.activeCol + delta));
-    sfx.pop();
+function mulberry32(seed: number) {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
+}
 
-  const dropNow = () => {
-    if (showIntro || gameRef.current.toppled) return;
-    gameRef.current.speed = 11;
-  };
+function generateGiftQueue(seed: number, count = 80): GiftSpec[] {
+  const rng = mulberry32(seed || 12345);
+  const out: GiftSpec[] = [];
+  for (let i = 0; i < count; i++) {
+    // First box is always a sturdy Large/Medium box so players get a fair base
+    const sizeIdx = i === 0 ? 0 : Math.floor(rng() * SIZE_PRESETS.length);
+    const styleIdx = (i + Math.floor(rng() * GIFT_STYLES.length)) % GIFT_STYLES.length;
+    const sz = SIZE_PRESETS[sizeIdx];
+    out.push({
+      sizeLabel: sz.sizeLabel,
+      wRatio: sz.wRatio,
+      hRatio: sz.hRatio,
+      style: GIFT_STYLES[styleIdx],
+    });
+  }
+  return out;
+}
 
+function draw3DPresent(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  style: GiftStyle,
+  withBow = false
+) {
+  const hw = w / 2;
+  const hh = h / 2;
+  const r = Math.min(5, w * 0.08);
+
+  // Base 3D beveled box body
+  const grad = ctx.createLinearGradient(-hw, -hh, hw, hh);
+  grad.addColorStop(0, style.bg);
+  grad.addColorStop(1, style.bgDark);
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.roundRect(-hw, -hh, w, h, r);
+  ctx.fillStyle = grad;
+  ctx.fill();
+
+  // Clip inside box for holiday wrapping paper patterns
+  ctx.clip();
+
+  if (style.pattern === 'stripes') {
+    ctx.strokeStyle = 'rgba(255,255,255,0.42)';
+    ctx.lineWidth = Math.max(3, w * 0.085);
+    for (let x = -w; x < w * 1.5; x += w * 0.24) {
+      ctx.beginPath();
+      ctx.moveTo(x, -hh - 4);
+      ctx.lineTo(x - h, hh + 4);
+      ctx.stroke();
+    }
+  } else if (style.pattern === 'dots') {
+    ctx.fillStyle = 'rgba(255,250,225,0.65)';
+    const step = Math.max(10, w * 0.24);
+    for (let x = -hw + step * 0.45; x < hw; x += step) {
+      for (let y = -hh + step * 0.45; y < hh; y += step) {
+        ctx.beginPath();
+        ctx.arc(x, y, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  } else if (style.pattern === 'stars') {
+    ctx.fillStyle = '#fde047';
+    const pts: Array<[number, number]> = [
+      [-hw * 0.58, -hh * 0.42],
+      [hw * 0.56, -hh * 0.38],
+      [-hw * 0.48, hh * 0.45],
+      [hw * 0.52, hh * 0.42],
+    ];
+    for (const [ sx, sy ] of pts) {
+      ctx.beginPath();
+      ctx.arc(sx, sy, 2.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (style.pattern === 'trees') {
+    ctx.fillStyle = 'rgba(225,248,220,0.65)';
+    const pts: Array<[number, number]> = [
+      [-hw * 0.55, -hh * 0.15],
+      [hw * 0.55, -hh * 0.15],
+      [-hw * 0.55, hh * 0.48],
+      [hw * 0.55, hh * 0.48],
+    ];
+    for (const [tx, ty] of pts) {
+      ctx.beginPath();
+      ctx.moveTo(tx, ty - 5);
+      ctx.lineTo(tx - 4.5, ty + 4);
+      ctx.lineTo(tx + 4.5, ty + 4);
+      ctx.closePath();
+      ctx.fill();
+    }
+  } else if (style.pattern === 'plaid') {
+    ctx.strokeStyle = 'rgba(253, 224, 71, 0.32)';
+    ctx.lineWidth = 2;
+    for (let x = -hw + 8; x < hw; x += 12) {
+      ctx.beginPath();
+      ctx.moveTo(x, -hh);
+      ctx.lineTo(x, hh);
+      ctx.stroke();
+    }
+    for (let y = -hh + 8; y < hh; y += 12) {
+      ctx.beginPath();
+      ctx.moveTo(-hw, y);
+      ctx.lineTo(hw, y);
+      ctx.stroke();
+    }
+  }
+
+  // Vertical & Horizontal Satin Ribbons
+  const ribW = Math.max(6, w * 0.15);
+  ctx.fillStyle = style.ribbon;
+  ctx.fillRect(-ribW / 2, -hh, ribW, h);
+  ctx.fillRect(-hw, -ribW * 0.38, w, ribW * 0.76);
+
+  // Top specular highlight + bottom shadow for 3D toy block volume
+  ctx.fillStyle = 'rgba(255,255,255,0.24)';
+  ctx.fillRect(-hw, -hh, w, 3.5);
+  ctx.fillStyle = 'rgba(0,0,0,0.26)';
+  ctx.fillRect(-hw, hh - 4, w, 4);
+
+  ctx.restore();
+
+  // Crisp subtle outline
+  ctx.beginPath();
+  ctx.roundRect(-hw, -hh, w, h, r);
+  ctx.strokeStyle = 'rgba(20, 12, 8, 0.42)';
+  ctx.lineWidth = 1.4;
+  ctx.stroke();
+
+  if (withBow) {
+    ctx.save();
+    ctx.fillStyle = style.ribbon;
+    ctx.strokeStyle = 'rgba(0,0,0,0.3)';
+    ctx.lineWidth = 1;
+    // Left loop
+    ctx.beginPath();
+    ctx.ellipse(-7, -hh - 4, 7, 4, -0.35, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    // Right loop
+    ctx.beginPath();
+    ctx.ellipse(7, -hh - 4, 7, 4, 0.35, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    // Center knot
+    ctx.beginPath();
+    ctx.arc(0, -hh - 3, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
+const STACKER_RULES = [
+  {
+    icon: '🏗️',
+    title: 'Moving Crane & Drop Button',
+    desc: 'Watch the claw glide across the top and tap DROP in the lower-right to release each gift!',
+  },
+  {
+    icon: '⚖️',
+    title: 'Heavy Physics — Watch the Balance',
+    desc: 'Presents land heavy with zero bounce, but overhang too far and they tip & roll right off the table!',
+  },
+  {
+    icon: '✨',
+    title: '25s or Shimmery Finish Line',
+    desc: 'Hold the white shimmery finish line for 1.5s for an instant win, or stack highest in 25 seconds!',
+  },
+];
+
+export function PresentStacker({
+  state,
+  mg,
+  myPlayerId,
+  send,
+  saboteurClass = '',
+  embedded = false,
+}: Props) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const nextCanvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  const [heightPct, setHeightPct] = useState(0);
+  const [boxCount, setBoxCount] = useState(0);
+  const [finishHoldPct, setFinishHoldPct] = useState(0);
+  const [secsLeft, setSecsLeft] = useState(25);
+  const [resultsSecsLeft, setResultsSecsLeft] = useState(10);
+  const [dropCooldown, setDropCooldown] = useState(false);
+  const [nextGiftIndex, setNextGiftIndex] = useState(1);
+
+  const dropTriggerRef = useRef<(() => void) | null>(null);
+  const queueRef = useRef<GiftSpec[]>(generateGiftQueue(mg?.seed || 777));
+
+  const isAnnounceLock = state.phase === 'game-announce';
+  const introStage = isAnnounceLock ? 'ready' : mg?.introStage || 'active';
+  const isPlayingActive = !isAnnounceLock && mg?.stage === 'playing' && introStage === 'active';
+  const isResults = !isAnnounceLock && mg?.stage === 'results';
+
+  // Rebuild deterministic queue whenever seed changes
   useEffect(() => {
-    if (showIntro) return;
+    queueRef.current = generateGiftQueue(mg?.seed || 777);
+    setHeightPct(0);
+    setBoxCount(0);
+    setFinishHoldPct(0);
+    setSecsLeft(25);
+    setNextGiftIndex(1);
+  }, [mg?.seed]);
+
+  // Draw the "NEXT" present preview icon whenever nextGiftIndex updates
+  useEffect(() => {
+    const c = nextCanvasRef.current;
+    if (!c) return;
+    const ctx = c.getContext('2d');
+    if (!ctx) return;
+    ctx.clearRect(0, 0, c.width, c.height);
+    const spec = queueRef.current[nextGiftIndex % queueRef.current.length];
+    if (!spec) return;
+    ctx.save();
+    ctx.translate(c.width / 2, c.height / 2 + 3);
+    const pw = spec.wRatio * 205;
+    const ph = spec.hRatio * 340;
+    draw3DPresent(ctx, pw, ph, spec.style, true);
+    ctx.restore();
+  }, [nextGiftIndex, mg?.seed]);
+
+  // Clock-skew-proof 25-second active match countdown
+  useEffect(() => {
+    if (!isPlayingActive) return;
+    sfx.countdownGo();
+    const totalMs = mg?.gameDurationMs || 25000;
+    const startedPerf = performance.now();
+    setSecsLeft(Math.ceil(totalMs / 1000));
+    const id = setInterval(() => {
+      const rem = Math.max(0, totalMs - (performance.now() - startedPerf));
+      setSecsLeft(Math.ceil(rem / 1000));
+    }, 150);
+    return () => clearInterval(id);
+  }, [isPlayingActive, mg?.gameDurationMs]);
+
+  // Clock-skew-proof 10-second results countdown + victory fanfare
+  useEffect(() => {
+    if (!isResults) return;
+    if (mg?.winnerId === myPlayerId) sfx.fanfare();
+    const totalMs = mg?.resultsDurationMs || 10000;
+    const startedPerf = performance.now();
+    setResultsSecsLeft(Math.ceil(totalMs / 1000));
+    const id = setInterval(() => {
+      const rem = Math.max(0, totalMs - (performance.now() - startedPerf));
+      setResultsSecsLeft(Math.ceil(rem / 1000));
+    }, 150);
+    return () => clearInterval(id);
+  }, [isResults, mg?.winnerId, mg?.resultsDurationMs, myPlayerId]);
+
+  // Keyboard support (Space / Down Arrow) for desktop testing
+  useEffect(() => {
+    if (!isPlayingActive) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'ArrowLeft') move(-1);
-      if (e.key === 'ArrowRight') move(1);
-      if (e.key === 'ArrowDown' || e.key === ' ') dropNow();
+      if (e.code === 'Space' || e.code === 'ArrowDown') {
+        e.preventDefault();
+        dropTriggerRef.current?.();
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [showIntro]);
+  }, [isPlayingActive]);
 
+  // MAIN MATTER.JS RIGID-BODY PHYSICS + CANVAS RENDER LOOP
   useEffect(() => {
-    if (showIntro) return;
+    if (!isPlayingActive) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const W = COLS * BOX_W; // 280
-    const H = 310;
-    let raf = 0;
+    const rect = canvas.getBoundingClientRect();
+    const W = Math.max(320, Math.round(rect.width));
+    const H = Math.max(500, Math.round(rect.height));
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
 
-    const drawPresent = (col: number, y: number, colorIdx: number) => {
-      const x = col * BOX_W + 2;
-      ctx.fillStyle = COLORS[colorIdx % COLORS.length];
-      ctx.fillRect(x, y, BOX_W - 4, BOX_H - 2);
-      ctx.fillStyle = '#fde047';
-      ctx.fillRect(x + (BOX_W - 4) / 2 - 3, y, 6, BOX_H - 2);
-      ctx.fillRect(x, y + (BOX_H - 2) / 2 - 2, BOX_W - 4, 4);
-    };
+    // Key workshop scene geometry calibrated to stacker-bg.jpg
+    const railY = H * 0.095;
+    const clawPivotY = H * 0.145;
+    const finishLineY = H * 0.278; // White shimmery finish line right below crane & package!
+    const tableSurfaceY = H * 0.695; // Exact flat top of oak plaid table!
+    const tableLeftX = W * 0.135; // Drop-off left edge of table
+    const tableRightX = W * 0.865; // Drop-off right edge of table
+    const tableWidth = tableRightX - tableLeftX;
+    const stackSpanPx = Math.max(120, tableSurfaceY - finishLineY);
 
-    const loop = () => {
-      const g = gameRef.current;
-      ctx.clearRect(0, 0, W, H);
+    const engine = Matter.Engine.create({
+      gravity: { x: 0, y: 1.55, scale: 0.001 },
+      positionIterations: 10,
+      velocityIterations: 8,
+    });
 
-      // Subtle column grid
-      ctx.fillStyle = '#091b16';
-      ctx.fillRect(0, 0, W, H);
-      ctx.strokeStyle = 'rgba(255,255,255,0.06)';
-      for (let c = 1; c < COLS; c++) {
-        ctx.beginPath();
-        ctx.moveTo(c * BOX_W, 0);
-        ctx.lineTo(c * BOX_W, H);
-        ctx.stroke();
+    // Sturdy flat tabletop collider (open air beyond left/right edges so rolling boxes plummet off!)
+    const tableBody = Matter.Bodies.rectangle(
+      (tableLeftX + tableRightX) / 2,
+      tableSurfaceY + 18,
+      tableWidth,
+      36,
+      {
+        isStatic: true,
+        friction: 0.9,
+        frictionStatic: 1.0,
+        restitution: 0.0,
+        chamfer: { radius: 6 },
       }
+    );
+    Matter.World.add(engine.world, tableBody);
 
-      // Camera offset when tower grows tall
-      const visibleBase = Math.max(0, g.stackCols.length - 6);
-      const visibleStack = g.stackCols.slice(visibleBase);
+    interface BoxMeta {
+      body: Matter.Body;
+      w: number;
+      h: number;
+      style: GiftStyle;
+      droppedAt: number;
+      landedPlayed: boolean;
+      fellOffPlayed: boolean;
+    }
 
-      visibleStack.forEach((col, i) => {
-        const y = H - (i + 1) * BOX_H;
-        drawPresent(col, y, visibleBase + i);
+    const boxes: BoxMeta[] = [];
+
+    // Impact sound listener for heavy non-bouncy thud when landing on table or another gift!
+    Matter.Events.on(engine, 'collisionStart', (ev) => {
+      for (const pair of ev.pairs) {
+        const hit = boxes.find((b) => b.body === pair.bodyA || b.body === pair.bodyB);
+        if (hit && !hit.landedPlayed) {
+          hit.landedPlayed = true;
+          sfx.boxThud(hit.w / (W * 0.15));
+        }
+      }
+    });
+
+    // Crane state
+    let clawX = W * 0.5;
+    let clawDir = 1;
+    const clawSpeedPxPerSec = W * 0.44;
+    let currentIdx = 0;
+    let holdingGift = true;
+    let clawOpenAmt = 0; // 0 = closed holding box, 1 = open dropped
+    let reloadAt = 0;
+
+    // Finish line 1.5s hold state & server telemetry
+    let finishHoldMs = 0;
+    let lastHoldChimeStep = 0;
+    let wonSent = false;
+    let lastReportPerf = 0;
+    let lastReportedScore = -1;
+
+    dropTriggerRef.current = () => {
+      const nowPerf = performance.now();
+      if (!holdingGift || wonSent || nowPerf < reloadAt) return;
+
+      const spec = queueRef.current[currentIdx % queueRef.current.length];
+      const bw = Math.round(spec.wRatio * W);
+      const bh = Math.round(spec.hRatio * H);
+      const spawnY = clawPivotY + 34 + bh / 2;
+
+      const body = Matter.Bodies.rectangle(clawX, spawnY, bw, bh, {
+        restitution: 0.015, // Heavy package — does NOT bounce!
+        friction: 0.82,
+        frictionStatic: 0.98,
+        frictionAir: 0.014,
+        density: 0.005,
+        chamfer: { radius: 3 },
+      });
+      // Subtle carry momentum from moving crane
+      Matter.Body.setVelocity(body, { x: clawDir * 0.65, y: 1.2 });
+      Matter.World.add(engine.world, body);
+
+      boxes.push({
+        body,
+        w: bw,
+        h: bh,
+        style: spec.style,
+        droppedAt: nowPerf,
+        landedPlayed: false,
+        fellOffPlayed: false,
       });
 
-      const targetY = H - (visibleStack.length + 1) * BOX_H;
+      sfx.clawRelease();
+      holdingGift = false;
+      clawOpenAmt = 1;
+      reloadAt = nowPerf + 400;
+      setDropCooldown(true);
 
-      if (!g.toppled) {
-        g.activeY += g.speed;
-        drawPresent(g.activeCol, g.activeY, g.stackCols.length);
+      currentIdx += 1;
+      setNextGiftIndex(currentIdx + 1);
+    };
 
-        if (g.activeY >= targetY) {
-          const topCol = g.stackCols[g.stackCols.length - 1];
-          if (g.activeCol === topCol) {
-            // Perfect stack!
-            g.stackCols.push(g.activeCol);
-            g.score = (g.stackCols.length - 1) * 100;
-            setHeight(g.stackCols.length - 1);
-            g.activeY = 12;
-            g.activeCol = Math.floor(Math.random() * COLS);
-            g.speed = Math.min(5.5, 2.2 + g.stackCols.length * 0.28);
-            sfx.jingleChime();
-            onScore(g.score, false, false, `Stack: ${g.stackCols.length - 1}`);
-          } else {
-            // Toppled!
-            g.toppled = true;
-            setToppled(true);
-            sfx.buzzer();
-            onScore(g.score, true, false, `Toppled at ${g.stackCols.length - 1}!`);
+    let lastFrame = performance.now();
+    let rafId = 0;
+
+    const stepFrame = (nowPerf: number) => {
+      const dtMs = Math.min(32, Math.max(8, nowPerf - lastFrame));
+      lastFrame = nowPerf;
+      const dtSec = dtMs / 1000;
+
+      // 1. Move Crane Side-to-Side
+      const minX = W * 0.19;
+      const maxX = W * 0.81;
+      clawX += clawDir * clawSpeedPxPerSec * dtSec;
+      if (clawX >= maxX) {
+        clawX = maxX;
+        clawDir = -1;
+      } else if (clawX <= minX) {
+        clawX = minX;
+        clawDir = 1;
+      }
+
+      // Reload next gift into claw after 400ms
+      if (!holdingGift && nowPerf >= reloadAt && !wonSent) {
+        holdingGift = true;
+        clawOpenAmt = 0;
+        setDropCooldown(false);
+      } else if (!holdingGift) {
+        clawOpenAmt = Math.max(0.35, clawOpenAmt - dtSec * 1.2);
+      }
+
+      // 2. Step Physics (sub-stepped 2x for ultra-stable heavy stacking!)
+      Matter.Engine.update(engine, dtMs / 2);
+      Matter.Engine.update(engine, dtMs / 2);
+
+      // 3. Evaluate Fallen Boxes, Tower Height, and 1.5s Finish-Line Hold!
+      let minTopY = tableSurfaceY;
+      let onTableCount = 0;
+
+      for (let i = boxes.length - 1; i >= 0; i--) {
+        const b = boxes[i];
+        const pos = b.body.position;
+        const vel = b.body.velocity;
+
+        // Play fall-off sound when a box rolls past the table edge and drops below tabletop
+        if (
+          !b.fellOffPlayed &&
+          pos.y > tableSurfaceY + 28 &&
+          (pos.x < tableLeftX || pos.x > tableRightX)
+        ) {
+          b.fellOffPlayed = true;
+          sfx.boxFallOff();
+        }
+
+        // Remove boxes that fell completely off the screen
+        if (pos.y > H + 120) {
+          Matter.World.remove(engine.world, b.body);
+          boxes.splice(i, 1);
+          continue;
+        }
+
+        // Count settled/supported boxes on the table (dropped >= 350ms ago, not in fast free-fall, above table)
+        const ageMs = nowPerf - b.droppedAt;
+        const speed = Math.hypot(vel.x, vel.y);
+        if (
+          ageMs > 320 &&
+          pos.y < tableSurfaceY + 8 &&
+          pos.x > tableLeftX - b.w * 0.45 &&
+          pos.x < tableRightX + b.w * 0.45 &&
+          Math.abs(vel.y) < 2.2 &&
+          speed < 3.2
+        ) {
+          onTableCount += 1;
+          const topEdgeY = b.body.bounds.min.y;
+          if (topEdgeY < minTopY) {
+            minTopY = topEdgeY;
           }
         }
       }
 
-      raf = requestAnimationFrame(loop);
+      const rawPct = Math.max(0, Math.min(100, Math.round(((tableSurfaceY - minTopY) / stackSpanPx) * 100)));
+      setHeightPct(rawPct);
+      setBoxCount(onTableCount);
+
+      // Check 1.5-second continuous Finish-Line hold!
+      const touchingFinishLine = minTopY <= finishLineY + 2 && onTableCount > 0;
+      if (touchingFinishLine && !wonSent) {
+        finishHoldMs += dtMs;
+        const holdPct = Math.min(100, Math.round((finishHoldMs / 1500) * 100));
+        setFinishHoldPct(holdPct);
+
+        const chimeStep = Math.floor(holdPct / 25);
+        if (chimeStep > lastHoldChimeStep) {
+          lastHoldChimeStep = chimeStep;
+          sfx.finishLineHoldTick(holdPct);
+        }
+
+        if (finishHoldMs >= 1500) {
+          wonSent = true;
+          sfx.fanfare();
+          send({
+            type: 'mg-score',
+            score: 1000 + onTableCount,
+            finished: true,
+            heightPct: 100,
+            boxCount: onTableCount,
+            statusText: `🏁 FINISH LINE! (${onTableCount} 🎁)`,
+          });
+        }
+      } else if (!wonSent) {
+        if (finishHoldMs > 0) {
+          finishHoldMs = 0;
+          lastHoldChimeStep = 0;
+          setFinishHoldPct(0);
+        }
+      }
+
+      // Stream live height score to server every ~320ms
+      const computedScore = rawPct * 10 + onTableCount;
+      if (!wonSent && nowPerf - lastReportPerf > 320 && computedScore !== lastReportedScore) {
+        lastReportPerf = nowPerf;
+        lastReportedScore = computedScore;
+        send({
+          type: 'mg-score',
+          score: computedScore,
+          finished: false,
+          heightPct: rawPct,
+          boxCount: onTableCount,
+          statusText: `${rawPct}% High (${onTableCount} 🎁)`,
+        });
+      }
+
+      // ==================== 4. RENDER WORKSHOP CRANE, SHIMMERY LINE & PRESENTS ====================
+      ctx.save();
+      ctx.scale(dpr, dpr);
+      ctx.clearRect(0, 0, W, H);
+
+      // A. White Shimmery Finish Line right underneath the crane & carried package!
+      const shimmerPulse = 0.65 + 0.35 * Math.sin(nowPerf * 0.008);
+      ctx.save();
+      ctx.shadowColor = touchingFinishLine ? '#4ade80' : '#ffffff';
+      ctx.shadowBlur = touchingFinishLine ? 18 : 12 * shimmerPulse;
+      ctx.strokeStyle = touchingFinishLine
+        ? 'rgba(134, 239, 172, 0.96)'
+        : `rgba(255, 255, 255, ${0.72 + 0.25 * shimmerPulse})`;
+      ctx.lineWidth = touchingFinishLine ? 3.5 : 2.5;
+      ctx.setLineDash([12, 8]);
+      ctx.lineDashOffset = -(nowPerf * 0.03);
+      ctx.beginPath();
+      ctx.moveTo(W * 0.08, finishLineY);
+      ctx.lineTo(W * 0.92, finishLineY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Twinkling shimmer sparkles along the finish line
+      for (let s = 0; s < 7; s++) {
+        const sx = W * (0.14 + s * 0.12) + Math.sin(nowPerf * 0.003 + s) * 8;
+        const sy = finishLineY + Math.cos(nowPerf * 0.005 + s * 1.7) * 3;
+        const spAlpha = 0.4 + 0.6 * Math.abs(Math.sin(nowPerf * 0.006 + s * 1.3));
+        ctx.fillStyle = `rgba(255, 253, 230, ${spAlpha})`;
+        ctx.beginPath();
+        ctx.arc(sx, sy, 2.3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Finish line pill label + 1.5s hold progress bar when touching!
+      ctx.font = '800 10px "Plus Jakarta Sans", sans-serif';
+      ctx.fillStyle = touchingFinishLine ? '#86efac' : 'rgba(255,255,255,0.88)';
+      ctx.textAlign = 'left';
+      ctx.fillText(
+        touchingFinishLine
+          ? `✨ HOLD IT! ${((1500 - finishHoldMs) / 1000).toFixed(1)}s TO WIN!`
+          : '✨ FINISH LINE (HOLD 1.5s)',
+        W * 0.09,
+        finishLineY - 7
+      );
+
+      if (touchingFinishLine && finishHoldMs > 0) {
+        const barW = W * 0.84;
+        ctx.fillStyle = 'rgba(0,0,0,0.45)';
+        ctx.fillRect(W * 0.08, finishLineY + 5, barW, 5);
+        ctx.fillStyle = '#4ade80';
+        ctx.fillRect(W * 0.08, finishLineY + 5, barW * Math.min(1, finishHoldMs / 1500), 5);
+      }
+      ctx.restore();
+
+      // B. Overhead Brushed Steel Crane Beam
+      const beamGrad = ctx.createLinearGradient(0, railY - 7, 0, railY + 7);
+      beamGrad.addColorStop(0, '#94a3b8');
+      beamGrad.addColorStop(0.5, '#475569');
+      beamGrad.addColorStop(1, '#1e293b');
+      ctx.fillStyle = beamGrad;
+      ctx.fillRect(0, railY - 6, W, 12);
+
+      // Subtle vertical laser alignment guide from claw
+      if (holdingGift) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.13)';
+        ctx.lineWidth = 1.2;
+        ctx.setLineDash([4, 6]);
+        ctx.beginPath();
+        ctx.moveTo(clawX, clawPivotY + 45);
+        ctx.lineTo(clawX, tableSurfaceY);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // C. Held Present Inside the Claw (drawn right before pincers so claws grip its sides!)
+      const activeSpec = queueRef.current[currentIdx % queueRef.current.length];
+      const activeW = Math.round(activeSpec.wRatio * W);
+      const activeH = Math.round(activeSpec.hRatio * H);
+      const heldCenterY = clawPivotY + 34 + activeH / 2;
+
+      if (holdingGift) {
+        ctx.save();
+        ctx.translate(clawX, heldCenterY);
+        draw3DPresent(ctx, activeW, activeH, activeSpec.style, true);
+        ctx.restore();
+      }
+
+      // D. Articulated Yellow 3D Workshop Claw (matching reference!)
+      ctx.save();
+      ctx.translate(clawX, railY);
+      // Trolley carriage + vertical piston
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(-16, -9, 32, 18);
+      const mastH = clawPivotY - railY;
+      const yellowGrad = ctx.createLinearGradient(-12, 0, 12, 0);
+      yellowGrad.addColorStop(0, '#fde047');
+      yellowGrad.addColorStop(0.5, '#f59e0b');
+      yellowGrad.addColorStop(1, '#b45309');
+      ctx.fillStyle = yellowGrad;
+      ctx.fillRect(-10, 4, 20, mastH);
+      // Dark collar block
+      ctx.fillStyle = '#1f2937';
+      ctx.beginPath();
+      ctx.roundRect(-17, mastH - 2, 34, 14, 4);
+      ctx.fill();
+
+      // Left & Right Pincer Arms
+      const spreadAngle = holdingGift ? 0.14 : 0.56;
+      const gripHalfW = holdingGift ? activeW * 0.52 : activeW * 0.68;
+      for (const side of [-1, 1] as const) {
+        ctx.save();
+        ctx.translate(side * 12, mastH + 6);
+        ctx.rotate(side * -spreadAngle);
+        ctx.strokeStyle = '#f59e0b';
+        ctx.lineWidth = 8;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(side * (gripHalfW - 6), 18);
+        ctx.lineTo(side * (gripHalfW - 12), 44);
+        ctx.stroke();
+
+        // Dark rubberized claw tip & pivot bolt
+        ctx.fillStyle = '#111827';
+        ctx.beginPath();
+        ctx.arc(0, 0, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+      ctx.restore();
+
+      // E. Subtle edge markers on tabletop drop-off limits
+      ctx.fillStyle = 'rgba(251, 191, 36, 0.28)';
+      ctx.fillRect(tableLeftX, tableSurfaceY - 2, tableWidth, 2.5);
+
+      // F. Render All Dropped Physics Presents!
+      for (const b of boxes) {
+        ctx.save();
+        ctx.translate(b.body.position.x, b.body.position.y);
+        ctx.rotate(b.body.angle);
+        draw3DPresent(ctx, b.w, b.h, b.style, false);
+        ctx.restore();
+      }
+
+      ctx.restore();
+      rafId = requestAnimationFrame(stepFrame);
     };
 
-    raf = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(raf);
-  }, [showIntro, onScore]);
+    rafId = requestAnimationFrame(stepFrame);
+    return () => {
+      cancelAnimationFrame(rafId);
+      Matter.World.clear(engine.world, false);
+      Matter.Engine.clear(engine);
+      dropTriggerRef.current = null;
+    };
+  }, [isPlayingActive, mg?.seed, send]);
 
-  if (showIntro) {
-    return (
-      <div className="glass-card rounded-3xl p-7 text-center border-2 border-amber-400 animate-pulse">
-        <div className="text-4xl mb-3">🎁</div>
-        <div className="font-display text-xl font-extrabold text-amber-200 leading-snug">
-          TAP LEFT OR RIGHT TO MOVE BOX ONE SPACE LEFT OR RIGHT TO STACK IT.
-        </div>
-      </div>
-    );
-  }
+  const rivalId = mg?.participantIds.find((id) => id !== myPlayerId);
+  const rival = rivalId ? state.players[rivalId] : null;
+  const rivalHeight = rivalId ? mg?.stackerHeights?.[rivalId] ?? 0 : 0;
+
+  // Full-screen on all mobile phones; fills parent 100% cleanly in 16:9 Arcade split-view
+  const containerClass = embedded
+    ? `relative w-full h-full rounded-3xl overflow-hidden select-none border-2 border-amber-300/40 shadow-2xl ${saboteurClass}`
+    : `fixed inset-0 z-50 h-[100dvh] w-screen overflow-hidden select-none ${saboteurClass}`;
 
   return (
-    <div className="glass-card rounded-3xl p-4 text-center space-y-3">
-      <div className="flex justify-between text-xs font-extrabold text-amber-200 px-1">
-        <span>{toppled ? '💥 TOWER TOPPLED!' : 'Align with the top gift!'}</span>
-        <span className="text-amber-300">Height: {height} ({height * 100} pts)</span>
-      </div>
-
-      <canvas
-        ref={canvasRef}
-        width={COLS * BOX_W}
-        height={310}
-        className="mx-auto rounded-2xl border-2 border-amber-300/40"
+    <div className={containerClass}>
+      {/* Cozy 3D Santa's Workshop Background */}
+      <img
+        src="/art/stacker-bg.jpg"
+        alt="Santa's Gift Stacker Workshop"
+        className="pointer-events-none absolute inset-0 h-full w-full object-cover object-center"
       />
 
-      <div className="grid grid-cols-3 gap-2">
-        <button
-          disabled={toppled}
-          onClick={() => move(-1)}
-          className="flex items-center justify-center gap-1 rounded-2xl bg-emerald-500 py-4 text-base font-extrabold text-emerald-950 active:scale-95 disabled:opacity-40"
-        >
-          <ChevronLeft className="h-6 w-6" /> LEFT
-        </button>
-        <button
-          disabled={toppled}
-          onClick={dropNow}
-          className="flex items-center justify-center gap-1 rounded-2xl bg-amber-400 py-4 text-sm font-extrabold text-amber-950 active:scale-95 disabled:opacity-40"
-        >
-          <ArrowDown className="h-5 w-5" /> DROP
-        </button>
-        <button
-          disabled={toppled}
-          onClick={() => move(1)}
-          className="flex items-center justify-center gap-1 rounded-2xl bg-emerald-500 py-4 text-base font-extrabold text-emerald-950 active:scale-95 disabled:opacity-40"
-        >
-          RIGHT <ChevronRight className="h-6 w-6" />
-        </button>
+      {/* Interactive Physics + Crane Canvas */}
+      <canvas ref={canvasRef} className="absolute inset-0 h-full w-full pointer-events-none z-10" />
+
+      {/* TOP-LEFT HUD: Chalkboard-Style Timer, Height & Rival Status */}
+      <div className="pointer-events-none absolute top-2.5 left-3 z-20 flex items-center gap-2">
+        <div className="rounded-2xl bg-[#1a1410]/90 border-2 border-[#a47545] px-3 py-1.5 shadow-xl backdrop-blur-sm">
+          <div className="text-[9px] font-extrabold uppercase tracking-wider text-amber-200/85">
+            TIME LEFT
+          </div>
+          <div
+            className={`font-display text-xl font-extrabold leading-tight tabular-nums ${
+              secsLeft <= 5 ? 'text-rose-400 animate-pulse' : 'text-amber-100'
+            }`}
+          >
+            {secsLeft}s
+          </div>
+        </div>
+
+        <div className="rounded-2xl bg-[#1a1410]/90 border-2 border-[#a47545] px-3 py-1.5 shadow-xl backdrop-blur-sm">
+          <div className="text-[9px] font-extrabold uppercase tracking-wider text-emerald-300">
+            STACK HEIGHT
+          </div>
+          <div className="font-display text-xl font-extrabold leading-tight text-white tabular-nums">
+            {heightPct}%{' '}
+            <span className="text-[11px] font-bold text-amber-200/80">({boxCount}🎁)</span>
+          </div>
+        </div>
+
+        {rival && (
+          <div className="hidden xs:block rounded-2xl bg-[#1a1410]/85 border border-white/20 px-2.5 py-1.5 shadow-xl">
+            <div className="text-[9px] font-extrabold uppercase tracking-wider text-amber-200/75">
+              P{rival.playerNumber}
+            </div>
+            <div className="font-display text-base font-extrabold leading-tight text-amber-300 tabular-nums">
+              {rivalHeight}%
+            </div>
+          </div>
+        )}
       </div>
+
+      {/* TOP-RIGHT HUD: Framed "NEXT" Present Preview Box (Matching Reference!) */}
+      <div className="pointer-events-none absolute top-2.5 right-3 z-20 rounded-2xl bg-[#1c1f26]/92 border-[2.5px] border-[#c89656] px-2.5 py-1.5 shadow-[0_10px_24px_rgba(0,0,0,0.65)] text-center">
+        <div className="text-[9px] font-extrabold uppercase tracking-[0.2em] text-amber-100 leading-none mb-1">
+          NEXT
+        </div>
+        <div className="rounded-xl bg-[#2a2f3a] border border-white/10 p-1 flex items-center justify-center">
+          <canvas ref={nextCanvasRef} width={58} height={44} className="block" />
+        </div>
+      </div>
+
+      {/* FINISH-LINE HOLD BANNER */}
+      <AnimatePresence>
+        {finishHoldPct > 0 && !isResults && (
+          <motion.div
+            initial={{ opacity: 0, scale: 0.9 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0 }}
+            className="pointer-events-none absolute inset-x-4 top-[19%] z-20 flex justify-center"
+          >
+            <div className="rounded-full bg-emerald-600/90 border-2 border-amber-200 px-4 py-1 text-xs font-extrabold text-white shadow-lg flex items-center gap-1.5">
+              <Sparkles className="h-3.5 w-3.5 text-amber-200" />
+              Holding Finish Line! {finishHoldPct}%
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* LOWER-RIGHT "DROP" ARCADE BUTTON (Clear of the Center Tabletop!) */}
+      {isPlayingActive && (
+        <div className="absolute bottom-4 right-4 z-30">
+          <button
+            type="button"
+            onPointerDown={(e) => {
+              e.preventDefault();
+              dropTriggerRef.current?.();
+            }}
+            disabled={dropCooldown}
+            aria-label="DROP PRESENT"
+            className={`h-24 w-24 sm:h-26 sm:w-26 rounded-full border-4 flex flex-col items-center justify-center select-none touch-manipulation transition-all ${
+              dropCooldown
+                ? 'bg-slate-700/80 border-slate-400/50 translate-y-1.5 opacity-70'
+                : 'bg-gradient-to-b from-[#ff6b6b] via-[#ef4444] to-[#991b1b] border-amber-200 shadow-[0_8px_0_#691111,0_16px_30px_rgba(0,0,0,0.75),inset_0_4px_10px_rgba(255,255,255,0.45)] active:translate-y-1.5 active:shadow-[0_2px_0_#691111]'
+            }`}
+          >
+            <ArrowDown className="h-7 w-7 text-amber-200 -mb-0.5 stroke-[3]" />
+            <span className="font-sans text-lg font-black tracking-wider text-white drop-shadow">
+              DROP
+            </span>
+          </button>
+        </div>
+      )}
+
+      {/* RESULTS OVERLAY ON PHONE */}
+      <AnimatePresence>
+        {isResults && mg && (
+          <motion.div
+            key="stacker-results"
+            initial={{ opacity: 0, scale: 0.88 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0 }}
+            className="pointer-events-none absolute inset-x-4 top-[30%] z-30 flex justify-center"
+          >
+            <div
+              className={`rounded-3xl border-2 px-6 py-4 text-center shadow-[0_20px_50px_rgba(0,0,0,0.78)] backdrop-blur-md ${
+                mg.winnerId === myPlayerId
+                  ? 'bg-gradient-to-b from-emerald-900/95 to-[#071f1b]/95 border-amber-300 gold-glow'
+                  : 'bg-[#121c2d]/95 border-slate-300/65'
+              }`}
+            >
+              <div className="inline-flex items-center gap-1.5 rounded-full bg-amber-400/20 border border-amber-300/50 px-3 py-0.5 text-[10px] font-extrabold uppercase tracking-widest text-amber-200 mb-1.5">
+                <Trophy className="h-3.5 w-3.5" />
+                {mg.winnerId === myPlayerId
+                  ? 'YOU WON GIFT STACKER!'
+                  : `${state.players[mg.winnerId || '']?.name || 'Opponent'} Wins!`}
+              </div>
+              <div className="font-display text-3xl font-extrabold text-white">
+                {heightPct >= 100 ? '🏁 Finish Line Reached!' : `Peak Stack: ${heightPct}%`}
+              </div>
+              <div className="text-xs font-bold text-emerald-200 mt-0.5">
+                {boxCount} {boxCount === 1 ? 'present' : 'presents'} balanced on the table
+              </div>
+              {!state.practiceMode && resultsSecsLeft > 0 && (
+                <div className="mt-2 text-[10px] font-bold text-amber-200/80">
+                  Next screen in {resultsSecsLeft}s…
+                </div>
+              )}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* UNIFIED IMMEDIATE START SCREEN (7s Greyed-Out Bonus Card Lock -> Ready -> 3-2-1!) */}
+      <MiniGameStartModal
+        state={state}
+        myPlayerId={myPlayerId}
+        gameId="present-stacker"
+        send={send}
+        customRules={STACKER_RULES}
+      />
     </div>
   );
 }

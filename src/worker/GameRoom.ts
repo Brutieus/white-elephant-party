@@ -1009,14 +1009,14 @@ export class GameRoom extends DurableObject {
       case 'mg-ready': {
         if (!conn.playerId || st.phase !== 'minigame' || !st.miniGame) return;
         const mg = st.miniGame;
-        if (mg.gameId !== 'quick-draw' || mg.quickDrawStage !== 'ready') return;
+        if (mg.introStage !== 'ready' && mg.quickDrawStage !== 'ready') return;
         if (!mg.participantIds.includes(conn.playerId)) return;
         const ready = new Set(mg.readyPlayerIds || []);
         ready.add(conn.playerId);
         mg.readyPlayerIds = Array.from(ready);
         mg.statusText[conn.playerId] = 'Ready ✓';
         if (mg.participantIds.every((id) => mg.readyPlayerIds?.includes(id))) {
-          this.beginQuickDrawCountdown();
+          this.beginMiniGameCountdown();
         } else {
           this.broadcastState();
         }
@@ -1026,14 +1026,27 @@ export class GameRoom extends DurableObject {
       case 'mg-score': {
         if (!conn.playerId || st.phase !== 'minigame' || !st.miniGame) return;
         const mg = st.miniGame;
-        if (!mg.participantIds.includes(conn.playerId)) return;
+        if (!mg.participantIds.includes(conn.playerId) || mg.stage !== 'playing') return;
         mg.scores[conn.playerId] = msg.score;
+        if (msg.heightPct !== undefined) {
+          mg.stackerHeights = { ...(mg.stackerHeights || {}), [conn.playerId]: msg.heightPct };
+        }
+        if (msg.boxCount !== undefined) {
+          mg.stackerBoxes = { ...(mg.stackerBoxes || {}), [conn.playerId]: msg.boxCount };
+        }
         if (msg.statusText !== undefined) mg.statusText[conn.playerId] = msg.statusText;
         if (msg.eliminated) {
           mg.eliminated[conn.playerId] = true;
           mg.finished[conn.playerId] = true;
         }
         if (msg.finished) mg.finished[conn.playerId] = true;
+
+        // Instant Finish-Line Victory in Gift Stacker (held white shimmery line for 1.5s!)
+        if (mg.gameId === 'present-stacker' && msg.finished && msg.score >= 1000) {
+          this.resolveMiniGame(conn.playerId);
+          return;
+        }
+
         this.checkMiniGameCompletion();
         this.broadcastState();
         return;
@@ -1947,18 +1960,23 @@ export class GameRoom extends DurableObject {
 
     const names = finalParticipants.map((id) => st.players[id]?.name).join(' vs ');
     this.logEvent(`${meta.emoji} ${mode === 'brawl' ? 'GROUP BRAWL' : '1v1 DUEL'}: ${meta.name} (${names})`);
+    const ruleClip =
+      gameId === 'present-stacker'
+        ? 'rules-present-stacker'
+        : gameId === 'quick-draw'
+          ? 'rules-quick-draw'
+          : `mg-${gameId}`;
     const announceClips =
       mode === '1v1' && finalParticipants.length === 2
         ? [
             playerClipId(st.players[finalParticipants[0]]?.playerNumber || 1),
             'vs',
             playerClipId(st.players[finalParticipants[1]]?.playerNumber || 2),
-            `mg-${gameId}`,
-            'announce-duel',
+            ruleClip,
           ]
-        : [`mg-${gameId}`, mode === 'brawl' ? 'announce-brawl' : 'announce-duel'];
+        : [ruleClip];
     this.saySanta(
-      `${mode === 'brawl' ? 'Group Brawl alert!' : 'Duel time!'} ${names} will battle in ${meta.name}! Seven seconds on the clock — play a Bonus Card now if you dare!`,
+      `${names} — ${meta.name}! ${meta.instructions}`,
       'dramatic',
       announceClips
     );
@@ -2026,24 +2044,36 @@ export class GameRoom extends DurableObject {
       const pool = (ann.mode === 'brawl' ? BRAWL_GAME_IDS : HEAD_TO_HEAD_IDS).filter((id) => id !== ann.gameId);
       ann.gameId = pickRandom(pool);
       const meta = MINI_GAMES[ann.gameId];
+      const rerollRuleClip =
+        ann.gameId === 'present-stacker'
+          ? 'rules-present-stacker'
+          : ann.gameId === 'quick-draw'
+            ? 'rules-quick-draw'
+            : `mg-${ann.gameId}`;
       ann.historyLog.push(`🎲 ${player.name} played RE-ROLL! New game: ${meta.name}!`);
       this.logEvent(`🎲 ${player.name} re-rolled the mini-game to ${meta.name}!`);
       this.saySanta(
-        `Shake it up! Player ${player.playerNumber} (${player.name}) played Re-Roll! We are now playing ${meta.name}!`,
+        `Shake it up! Player ${player.playerNumber} (${player.name}) played Re-Roll! ${meta.name}! ${meta.instructions}`,
         'dramatic',
-        [playerClipId(player.playerNumber), 'card-reroll', `mg-${ann.gameId}`]
+        [playerClipId(player.playerNumber), 'card-reroll', rerollRuleClip]
       );
     } else if (cardId === 'pick-game') {
       if (!chosenGameId || !MINI_GAMES[chosenGameId]) return;
       player.bonusCardUsed = true;
       ann.gameId = chosenGameId;
       const meta = MINI_GAMES[chosenGameId];
+      const pickedRuleClip =
+        chosenGameId === 'present-stacker'
+          ? 'rules-present-stacker'
+          : chosenGameId === 'quick-draw'
+            ? 'rules-quick-draw'
+            : `mg-${chosenGameId}`;
       ann.historyLog.push(`🎯 ${player.name} played PICK THE GAME and chose ${meta.name}!`);
       this.logEvent(`🎯 ${player.name} hand-picked ${meta.name}!`);
       this.saySanta(
-        `Power move! Player ${player.playerNumber} (${player.name}) used Pick the Game! Get ready for ${meta.name}!`,
+        `Power move! Player ${player.playerNumber} (${player.name}) used Pick the Game! ${meta.name}! ${meta.instructions}`,
         'dramatic',
-        [playerClipId(player.playerNumber), 'card-pick-game', `mg-${chosenGameId}`]
+        [playerClipId(player.playerNumber), 'card-pick-game', pickedRuleClip]
       );
     } else if (cardId === 'saboteur') {
       player.bonusCardUsed = true;
@@ -2098,11 +2128,14 @@ export class GameRoom extends DurableObject {
       gameId: ann.gameId,
       participantIds: [...ann.participantIds],
       startedAt: now,
-      endsAt: now + meta.durationSec * 1000,
+      endsAt: now + 60000, // Unlocked Start Screen window; exact gameDurationMs starts after 3-2-1!
       stage: 'playing',
+      introStage: 'ready',
+      readyPlayerIds: [],
+      gameDurationMs: meta.durationSec * 1000,
       saboteurUserId: ann.saboteurUserId,
       saboteurEffect: ann.saboteurEffect,
-      saboteurEndsAt: ann.saboteurEffect ? now + 5500 : 0,
+      saboteurEndsAt: 0,
       scores,
       eliminated,
       finished,
@@ -2114,14 +2147,20 @@ export class GameRoom extends DurableObject {
       loserIds: [],
     };
 
+    mg.participantIds.forEach((id) => {
+      mg.statusText[id] = 'Press Start...';
+    });
+
     // Game-specific initialization
     if (mg.gameId === 'quick-draw') {
       mg.quickDrawStage = 'ready';
-      mg.readyPlayerIds = [];
       mg.quickDrawReactionMs = {};
-      mg.endsAt = now + 60000;
+    } else if (mg.gameId === 'present-stacker') {
+      mg.stackerHeights = {};
+      mg.stackerBoxes = {};
       mg.participantIds.forEach((id) => {
-        mg.statusText[id] = 'Press Start...';
+        mg.stackerHeights![id] = 0;
+        mg.stackerBoxes![id] = 0;
       });
     } else if (mg.gameId === 'rps') {
       const wins: Record<string, number> = {};
@@ -2171,39 +2210,57 @@ export class GameRoom extends DurableObject {
     st.phase = 'minigame';
     st.miniGame = mg;
     st.announcement = null;
-    if (mg.gameId === 'quick-draw') {
-      this.saySanta(
-        `Santa Quick Draw! Hit Start on your phones, wait for the green flag, and smash Stop!`,
-        'jolly',
-        ['mg-quick-draw']
-      );
-    } else {
-      this.saySanta(`Go! ${meta.name} has begun! ${meta.tagline}`, 'jolly', [`mg-${ann.gameId}`, 'mg-go']);
+    if (st.practiceMode) {
+      if (mg.gameId === 'present-stacker') {
+        this.saySanta(
+          `Gift Stacker! Tap Drop to release heavy presents from the moving crane! Hold the white shimmery finish line for one and a half seconds, or stack the highest gift in twenty-five seconds to win!`,
+          'jolly',
+          ['rules-present-stacker']
+        );
+      } else if (mg.gameId === 'quick-draw') {
+        this.saySanta(
+          `Santa Quick Draw! Hold steady on the red flag, then smash Stop the instant Santa raises the green flag!`,
+          'jolly',
+          ['rules-quick-draw']
+        );
+      } else {
+        this.saySanta(`Hit Start for ${meta.name}! ${meta.tagline}`, 'jolly', [`mg-${ann.gameId}`]);
+      }
     }
     this.broadcastState();
 
-    // Start bots + game loop timers
-    this.scheduleBotMiniGamePlay(mg);
-
-    if (mg.gameId === 'phone-simon') {
-      this.startSimonLoop();
-    } else if (mg.gameId === 'quick-draw') {
-      // Safety auto-ready if someone forgets to press Start for 45s
-      this.botTimer = setTimeout(() => {
-        if (st.phase === 'minigame' && st.miniGame === mg && mg.quickDrawStage === 'ready' && !st.pausedBy) {
-          mg.readyPlayerIds = [...mg.participantIds];
-          this.beginQuickDrawCountdown();
+    // Bots automatically hit Start after 0.9s on the Ready screen
+    const botParticipants = mg.participantIds.filter((id) => st.players[id]?.isBot);
+    if (botParticipants.length > 0) {
+      setTimeout(() => {
+        if (st.phase !== 'minigame' || st.miniGame !== mg || mg.introStage !== 'ready') return;
+        const ready = new Set(mg.readyPlayerIds || []);
+        for (const botId of botParticipants) {
+          ready.add(botId);
+          mg.statusText[botId] = 'Ready ✓';
         }
-      }, 45000);
-    } else {
-      this.startStandardMiniGameTimer();
+        mg.readyPlayerIds = Array.from(ready);
+        if (mg.participantIds.every((id) => mg.readyPlayerIds?.includes(id))) {
+          this.beginMiniGameCountdown();
+        } else {
+          this.broadcastState();
+        }
+      }, 900);
     }
+
+    // Safety auto-ready if someone forgets to press Start for 45s
+    this.botTimer = setTimeout(() => {
+      if (st.phase === 'minigame' && st.miniGame === mg && mg.introStage === 'ready' && !st.pausedBy) {
+        mg.readyPlayerIds = [...mg.participantIds];
+        this.beginMiniGameCountdown();
+      }
+    }, 45000);
   }
 
-  private beginQuickDrawCountdown() {
+  private beginMiniGameCountdown() {
     const st = this.stateData!;
     const mg = st.miniGame;
-    if (!mg || mg.gameId !== 'quick-draw' || mg.quickDrawStage !== 'ready') return;
+    if (!mg || mg.introStage !== 'ready') return;
 
     if (this.botTimer) {
       clearTimeout(this.botTimer);
@@ -2212,10 +2269,16 @@ export class GameRoom extends DurableObject {
     for (const t of this.quickDrawTimers) clearTimeout(t);
     this.quickDrawTimers = [];
 
-    // Server-stepped 3 -> 2 -> 1 -> RED -> GREEN so mobile clock skew NEVER skips numbers or false-DQs!
-    mg.quickDrawStage = 'countdown';
-    mg.quickDrawCountdownStep = 3;
-    mg.endsAt = Date.now() + 20000;
+    const meta = MINI_GAMES[mg.gameId];
+
+    // Universal server-stepped 3 -> 2 -> 1 -> ACTIVE so mobile clock skew NEVER skips numbers!
+    mg.introStage = 'countdown';
+    mg.introCountdownStep = 3;
+    if (mg.gameId === 'quick-draw') {
+      mg.quickDrawStage = 'countdown';
+      mg.quickDrawCountdownStep = 3;
+    }
+    mg.endsAt = Date.now() + 60000;
     mg.participantIds.forEach((id) => {
       mg.statusText[id] = '3...';
     });
@@ -2224,7 +2287,8 @@ export class GameRoom extends DurableObject {
     this.quickDrawTimers.push(
       setTimeout(() => {
         if (st.phase !== 'minigame' || st.miniGame !== mg || mg.stage !== 'playing') return;
-        mg.quickDrawCountdownStep = 2;
+        mg.introCountdownStep = 2;
+        if (mg.gameId === 'quick-draw') mg.quickDrawCountdownStep = 2;
         mg.participantIds.forEach((id) => {
           mg.statusText[id] = '2...';
         });
@@ -2235,7 +2299,8 @@ export class GameRoom extends DurableObject {
     this.quickDrawTimers.push(
       setTimeout(() => {
         if (st.phase !== 'minigame' || st.miniGame !== mg || mg.stage !== 'playing') return;
-        mg.quickDrawCountdownStep = 1;
+        mg.introCountdownStep = 1;
+        if (mg.gameId === 'quick-draw') mg.quickDrawCountdownStep = 1;
         mg.participantIds.forEach((id) => {
           mg.statusText[id] = '1...';
         });
@@ -2243,62 +2308,88 @@ export class GameRoom extends DurableObject {
       }, 2000)
     );
 
-    // At 3000ms (0!): countdown clears immediately and Santa raises the RED flag!
+    // At 3000ms (0!): Countdown clears and active gameplay begins!
     const redHoldMs = 2000 + Math.floor(Math.random() * 3600);
     this.quickDrawTimers.push(
       setTimeout(() => {
         if (st.phase !== 'minigame' || st.miniGame !== mg || mg.stage !== 'playing') return;
-        mg.quickDrawStage = 'red';
-        mg.quickDrawCountdownStep = 0;
+        const activeNow = Date.now();
+        const durationMs = mg.gameDurationMs || meta.durationSec * 1000;
+        mg.introStage = 'active';
+        mg.introCountdownStep = 0;
+        mg.startedAt = activeNow;
+        mg.endsAt = activeNow + durationMs;
+        mg.saboteurEndsAt = mg.saboteurEffect ? activeNow + 5500 : 0;
+
+        if (mg.gameId === 'quick-draw') {
+          mg.quickDrawStage = 'red';
+          mg.quickDrawCountdownStep = 0;
+          mg.endsAt = activeNow + redHoldMs + 4000;
+          mg.participantIds.forEach((id) => {
+            if (!mg.finished[id]) mg.statusText[id] = 'Waiting for Green...';
+          });
+          this.broadcastState();
+          return;
+        }
+
         mg.participantIds.forEach((id) => {
-          if (!mg.finished[id]) mg.statusText[id] = 'Waiting for Green...';
+          if (!mg.finished[id]) mg.statusText[id] = 'Playing...';
         });
         this.broadcastState();
+
+        // Start active bots + game loop timers now that 3-2-1 finished!
+        this.scheduleBotMiniGamePlay(mg);
+        if (mg.gameId === 'phone-simon') {
+          this.startSimonLoop();
+        } else {
+          this.startStandardMiniGameTimer();
+        }
       }, 3000)
     );
 
-    // After random hold, Santa drops Red and raises the GREEN flag!
-    this.quickDrawTimers.push(
-      setTimeout(() => {
-        if (st.phase !== 'minigame' || st.miniGame !== mg || mg.stage !== 'playing') return;
-        const greenNow = Date.now();
-        mg.quickDrawStage = 'green';
-        mg.quickDrawGreenAt = greenNow;
-        mg.endsAt = greenNow + 3200; // 3.2s window after Green so both players log reaction times!
-        mg.participantIds.forEach((id) => {
-          if (!mg.finished[id]) mg.statusText[id] = 'GREEN! TAP STOP!';
-        });
-        this.broadcastState();
-        this.startStandardMiniGameTimer();
+    // For Santa Quick Draw: after random Red hold, Santa drops Red and raises GREEN!
+    if (mg.gameId === 'quick-draw') {
+      this.quickDrawTimers.push(
+        setTimeout(() => {
+          if (st.phase !== 'minigame' || st.miniGame !== mg || mg.stage !== 'playing') return;
+          const greenNow = Date.now();
+          mg.quickDrawStage = 'green';
+          mg.quickDrawGreenAt = greenNow;
+          mg.endsAt = greenNow + 3200;
+          mg.participantIds.forEach((id) => {
+            if (!mg.finished[id]) mg.statusText[id] = 'GREEN! TAP STOP!';
+          });
+          this.broadcastState();
+          this.startStandardMiniGameTimer();
 
-        // Schedule bot reaction taps after Green flag goes up
-        const botIds = mg.participantIds.filter((id) => st.players[id]?.isBot);
-        for (const botId of botIds) {
-          const botReaction = 265 + Math.floor(Math.random() * 320);
-          this.quickDrawTimers.push(
-            setTimeout(() => {
-              if (
-                st.phase !== 'minigame' ||
-                st.miniGame !== mg ||
-                mg.stage !== 'playing' ||
-                mg.finished[botId]
-              ) {
-                return;
-              }
-              mg.quickDrawReactionMs = { ...(mg.quickDrawReactionMs || {}), [botId]: botReaction };
-              mg.scores[botId] = Math.max(1, 10000 - botReaction);
-              mg.finished[botId] = true;
-              mg.statusText[botId] = `${botReaction} ms ⚡`;
-              if (mg.participantIds.every((id) => mg.finished[id])) {
-                this.resolveMiniGame();
-              } else {
-                this.broadcastState();
-              }
-            }, botReaction)
-          );
-        }
-      }, 3000 + redHoldMs)
-    );
+          const botIds = mg.participantIds.filter((id) => st.players[id]?.isBot);
+          for (const botId of botIds) {
+            const botReaction = 265 + Math.floor(Math.random() * 320);
+            this.quickDrawTimers.push(
+              setTimeout(() => {
+                if (
+                  st.phase !== 'minigame' ||
+                  st.miniGame !== mg ||
+                  mg.stage !== 'playing' ||
+                  mg.finished[botId]
+                ) {
+                  return;
+                }
+                mg.quickDrawReactionMs = { ...(mg.quickDrawReactionMs || {}), [botId]: botReaction };
+                mg.scores[botId] = Math.max(1, 10000 - botReaction);
+                mg.finished[botId] = true;
+                mg.statusText[botId] = `${botReaction} ms ⚡`;
+                if (mg.participantIds.every((id) => mg.finished[id])) {
+                  this.resolveMiniGame();
+                } else {
+                  this.broadcastState();
+                }
+              }, botReaction)
+            );
+          }
+        }, 3000 + redHoldMs)
+      );
+    }
   }
 
   private createDefuseState(participantIds: string[]): DefuseState {
@@ -2776,8 +2867,8 @@ export class GameRoom extends DurableObject {
       }
     }
 
-    const isQuickDraw = mg.gameId === 'quick-draw';
-    const resultsHoldMs = isQuickDraw ? 10000 : 2400;
+    const isOverlayDuel = mg.gameId === 'quick-draw' || mg.gameId === 'present-stacker';
+    const resultsHoldMs = isOverlayDuel ? 10000 : 2400;
 
     mg.stage = 'results';
     mg.winnerId = winnerId;
@@ -2786,7 +2877,7 @@ export class GameRoom extends DurableObject {
     const winner = st.players[winnerId];
     this.logEvent(`🏆 ${winner.name} won ${MINI_GAMES[mg.gameId].name}!`);
 
-    if (isQuickDraw) {
+    if (isOverlayDuel) {
       // Quick, punchy Santa winner callout ("Player 2 wins!")
       this.saySanta(
         `Player ${winner.playerNumber} (${winner.name}) wins!`,
@@ -2886,21 +2977,35 @@ export class GameRoom extends DurableObject {
     }
 
     if (mg.gameId === 'quick-draw') {
-      // Bots automatically hit Start after 0.9s on the Ready screen
-      setTimeout(() => {
-        if (st.phase !== 'minigame' || st.miniGame !== mg || mg.quickDrawStage !== 'ready') return;
-        const ready = new Set(mg.readyPlayerIds || []);
-        for (const botId of botParticipants) {
-          ready.add(botId);
-          mg.statusText[botId] = 'Ready ✓';
+      // Handled inside beginMiniGameCountdown
+      return;
+    }
+
+    if (mg.gameId === 'present-stacker') {
+      // Realistic progressive bot gift-stacking height simulation over 25s
+      for (const botId of botParticipants) {
+        let currentH = 0;
+        let boxes = 0;
+        for (let step = 1; step <= 11; step++) {
+          this.quickDrawTimers.push(
+            setTimeout(() => {
+              if (st.phase !== 'minigame' || st.miniGame !== mg || mg.stage !== 'playing') return;
+              const slipped = Math.random() < 0.22 && currentH > 24;
+              if (slipped) {
+                currentH = Math.max(14, currentH - (8 + Math.floor(Math.random() * 14)));
+              } else {
+                boxes += 1;
+                currentH = Math.min(86, currentH + 7 + Math.floor(Math.random() * 9));
+              }
+              mg.stackerHeights = { ...(mg.stackerHeights || {}), [botId]: currentH };
+              mg.stackerBoxes = { ...(mg.stackerBoxes || {}), [botId]: boxes };
+              mg.scores[botId] = currentH * 10 + boxes;
+              mg.statusText[botId] = `${currentH}% High (${boxes} 🎁)`;
+              this.broadcastState();
+            }, step * 2100 + Math.floor(Math.random() * 450))
+          );
         }
-        mg.readyPlayerIds = Array.from(ready);
-        if (mg.participantIds.every((id) => mg.readyPlayerIds?.includes(id))) {
-          this.beginQuickDrawCountdown();
-        } else {
-          this.broadcastState();
-        }
-      }, 900);
+      }
       return;
     }
 

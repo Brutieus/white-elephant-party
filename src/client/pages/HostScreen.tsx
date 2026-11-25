@@ -29,6 +29,7 @@ import { PlayerAvatar } from '../components/PlayerAvatar';
 import { FullscreenPrompt, FullscreenToggleButton } from '../components/FullscreenPrompt';
 import { SantaSpeechBar } from '../components/SantaSpeechBar';
 import { QuickDrawHostOverlay } from '../components/QuickDrawHostOverlay';
+import { StackerHostOverlay } from '../components/StackerHostOverlay';
 import { MiniGameHostView } from '../minigames/MiniGameHostView';
 
 interface HostScreenProps {
@@ -379,8 +380,16 @@ export function HostScreen({ roomCode, onExit }: HostScreenProps) {
                 </span>
               </div>
               <div className="text-left">
-                <div className="flex items-center gap-2">
-                  <span className="text-3xl">{meta.emoji}</span>
+                <div className="flex items-center gap-2.5">
+                  {meta.iconSrc ? (
+                    <img
+                      src={meta.iconSrc}
+                      alt={meta.name}
+                      className="h-14 w-14 rounded-2xl object-cover border-2 border-amber-300 shadow-lg shrink-0"
+                    />
+                  ) : (
+                    <span className="text-3xl">{meta.emoji}</span>
+                  )}
                   <h2 className="font-display text-2xl md:text-3xl font-extrabold text-white">{meta.name}</h2>
                 </div>
                 <p className="text-xs text-amber-100/85 mt-0.5">{meta.tagline}</p>
@@ -550,10 +559,12 @@ export function HostScreen({ roomCode, onExit }: HostScreenProps) {
       <div className="flex-1 min-h-0 flex gap-4 py-2 overflow-hidden">
         {/* HERO CENTER STAGE — PLAYER CIRCLE PERMANENTLY ANCHORED IN PLACE */}
         <div className="flex-1 min-w-0 h-full relative rounded-3xl glass-card flex items-center justify-center overflow-hidden p-3">
-          {/* Permanently mounted Seating Circle (NEVER bounces or shifts — stays 100% visible during Santa Quick Draw!) */}
+          {/* Permanently mounted Seating Circle (NEVER bounces or shifts — stays 100% visible during Santa Quick Draw & Gift Stacker!) */}
           <div
             className={`transition-opacity duration-300 ${
-              (state.phase === 'minigame' && state.miniGame?.gameId !== 'quick-draw') ||
+              (state.phase === 'minigame' &&
+                state.miniGame?.gameId !== 'quick-draw' &&
+                state.miniGame?.gameId !== 'present-stacker') ||
               state.phase === 'big-reveal'
                 ? 'opacity-15 pointer-events-none scale-95'
                 : 'opacity-100'
@@ -643,10 +654,12 @@ export function HostScreen({ roomCode, onExit }: HostScreenProps) {
             )}
           </AnimatePresence>
 
-          {/* Live Mini-Game Arena Overlay (Santa Quick Draw overlays cleanly on top of the Party Circle!) */}
+          {/* Live Mini-Game Arena Overlay (Santa Quick Draw & Gift Stacker overlay cleanly on top of the Party Circle!) */}
           {state.phase === 'minigame' &&
             (state.miniGame?.gameId === 'quick-draw' ? (
               <QuickDrawHostOverlay state={state} />
+            ) : state.miniGame?.gameId === 'present-stacker' ? (
+              <StackerHostOverlay state={state} />
             ) : (
               <div className="absolute inset-0 z-30 p-3 flex items-center justify-center overflow-y-auto">
                 <div className="w-full max-w-4xl">

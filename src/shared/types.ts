@@ -216,6 +216,13 @@ export interface MiniGameState {
     unit?: string;
   };
   triviaAnswers?: Record<string, number>;
+  // Unified Start Screen -> 3-2-1 Countdown -> Active Gameplay across all mini-games
+  introStage?: 'ready' | 'countdown' | 'active';
+  introCountdownStep?: number; // 3 -> 2 -> 1
+  gameDurationMs?: number; // Clock-skew-proof active duration (e.g. 25000 for Gift Stacker)
+  // Gift Stacker live telemetry
+  stackerHeights?: Record<string, number>; // 0..100 (% toward shimmery Finish Line)
+  stackerBoxes?: Record<string, number>; // settled box count on table
   // Santa Quick Draw (server-authoritative stages — immune to phone clock skew!)
   quickDrawStage?: 'ready' | 'countdown' | 'red' | 'green';
   quickDrawCountdownStep?: number; // 3 -> 2 -> 1
@@ -359,7 +366,15 @@ export type ClientMessage =
     }
   // Mini-game actions
   | { type: 'mg-ready' }
-  | { type: 'mg-score'; score: number; finished?: boolean; eliminated?: boolean; statusText?: string }
+  | {
+      type: 'mg-score';
+      score: number;
+      finished?: boolean;
+      eliminated?: boolean;
+      statusText?: string;
+      heightPct?: number;
+      boxCount?: number;
+    }
   | { type: 'mg-submit'; value: string }
   | { type: 'mg-vote'; targetParticipantId: string }
   | { type: 'mg-quick-draw-tap'; reactionMs?: number }

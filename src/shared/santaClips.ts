@@ -78,9 +78,13 @@ export const SANTA_STATIC_CLIPS: Record<string, string> = {
   'reward-brawl-stole': 'snatched a gift from the Group Brawl! Remember, brawl gifts stay unlocked!',
   'reward-brawl-swap': 'forced a mischievous gift swap between rivals!',
 
-  // All 19 Mini-Game Names
+  // All 19 Mini-Game Names & Rule Clips
   'mg-santa-toss': "Santa's Chimney Toss!",
-  'mg-present-stacker': 'Present Stacker!',
+  'mg-present-stacker': 'Gift Stacker!',
+  'rules-present-stacker':
+    'Gift Stacker! Tap Drop to release heavy presents from the moving crane! Hold the glowing white finish line for one and a half seconds, or stack the highest gift in twenty-five seconds to win!',
+  'rules-quick-draw':
+    'Santa Quick Draw! Hold steady on the red flag, then smash Stop the instant Santa raises the green flag!',
   'mg-snowball-sniper': 'Snowball Sniper!',
   'mg-elf-assembly': 'Elf Assembly Line!',
   'mg-unwrap-layers': 'Unwrap the Layers!',

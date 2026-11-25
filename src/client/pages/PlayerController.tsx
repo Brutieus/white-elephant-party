@@ -701,19 +701,22 @@ export function PlayerController({ initialRoomCode, onExit }: PlayerControllerPr
           </div>
         )}
 
-        {/* 7-SECOND ANNOUNCEMENT + BONUS CARDS */}
-        {state.phase === 'game-announce' && (
-          <GameAnnouncementOverlay
-            state={state}
-            role="player"
-            myPlayerId={myPlayerId}
-            onPauseCard={(cardId) => send({ type: 'bonus-card-pause', cardId })}
-            onCancelCard={() => send({ type: 'bonus-card-cancel' })}
-            onConfirmCard={(cardId, targetPlayerId, chosenGameId) =>
-              send({ type: 'bonus-card-confirm', cardId, targetPlayerId, chosenGameId })
-            }
-          />
-        )}
+        {/* 7-SECOND ANNOUNCEMENT + IMMEDIATE START SCREEN FOR PARTICIPANTS */}
+        {state.phase === 'game-announce' &&
+          (state.announcement?.participantIds.includes(myPlayerId) ? (
+            <MiniGameController state={state} myPlayerId={myPlayerId} send={send} />
+          ) : (
+            <GameAnnouncementOverlay
+              state={state}
+              role="player"
+              myPlayerId={myPlayerId}
+              onPauseCard={(cardId) => send({ type: 'bonus-card-pause', cardId })}
+              onCancelCard={() => send({ type: 'bonus-card-cancel' })}
+              onConfirmCard={(cardId, targetPlayerId, chosenGameId) =>
+                send({ type: 'bonus-card-confirm', cardId, targetPlayerId, chosenGameId })
+              }
+            />
+          ))}
 
         {/* MINI-GAME CONTROLLER (OR CROWD VOTING!) */}
         {state.phase === 'minigame' && (

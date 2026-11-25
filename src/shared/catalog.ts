@@ -5,6 +5,7 @@ export interface MiniGameMeta {
   name: string;
   category: MiniGameCategory;
   emoji: string;
+  iconSrc?: string;
   tagline: string;
   durationSec: number;
   instructions: string;
@@ -23,12 +24,14 @@ export const MINI_GAMES: Record<MiniGameId, MiniGameMeta> = {
   },
   'present-stacker': {
     id: 'present-stacker',
-    name: 'Present Stacker',
+    name: 'Gift Stacker',
     category: 'arcade',
     emoji: '🎁',
-    tagline: 'Align falling gifts to build the tallest holiday tower!',
+    iconSrc: '/art/icon-gift-stacker.jpg',
+    tagline: 'Drop heavy presents from the moving crane — hit the finish line or build the highest stack!',
     durationSec: 25,
-    instructions: 'TAP LEFT OR RIGHT TO MOVE BOX ONE SPACE LEFT OR RIGHT TO STACK IT.',
+    instructions:
+      'Tap DROP in the lower-right to release presents onto the table! Hold the white shimmery finish line for 1.5s to win instantly, or have the highest gift after 25s!',
   },
   'snowball-sniper': {
     id: 'snowball-sniper',
@@ -71,6 +74,7 @@ export const MINI_GAMES: Record<MiniGameId, MiniGameMeta> = {
     name: 'Santa Quick Draw',
     category: 'arcade',
     emoji: '🚩',
+    iconSrc: '/art/icon-quick-draw.jpg',
     tagline: 'Wait for Santa to raise the GREEN flag, then smash STOP first!',
     durationSec: 15,
     instructions:
