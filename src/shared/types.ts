@@ -216,13 +216,13 @@ export interface MiniGameState {
     unit?: string;
   };
   triviaAnswers?: Record<string, number>;
-  // Santa Quick Draw
-  quickDrawStage?: 'ready' | 'countdown' | 'active';
+  // Santa Quick Draw (server-authoritative stages — immune to phone clock skew!)
+  quickDrawStage?: 'ready' | 'countdown' | 'red' | 'green';
+  quickDrawCountdownStep?: number; // 3 -> 2 -> 1
   readyPlayerIds?: string[];
-  quickDrawCountdownEndsAt?: number;
   quickDrawGreenAt?: number;
   quickDrawReactionMs?: Record<string, number>;
-  resultsEndsAt?: number;
+  resultsDurationMs?: number;
   // RPS
   rps?: {
     wins: Record<string, number>;

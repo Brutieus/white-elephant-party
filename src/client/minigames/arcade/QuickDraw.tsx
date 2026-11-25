@@ -14,79 +14,80 @@ interface Props {
   embedded?: boolean;
 }
 
+/**
+ * Full-Screen 3D Santa Quick Draw Controller.
+ * Driven 100% by server-stepped `quickDrawStage` ('ready' -> 'countdown' (3,2,1) -> 'red' -> 'green')
+ * and local `performance.now()` delta so mobile phone clock skew NEVER skips countdown numbers or false-DQs!
+ */
 export function QuickDraw({ state, mg, myPlayerId, send, saboteurClass = '', embedded = false }: Props) {
-  const [now, setNow] = useState(Date.now());
-  const [isGreen, setIsGreen] = useState(false);
   const [localReactionMs, setLocalReactionMs] = useState<number | null>(null);
+  const [localEarlyDq, setLocalEarlyDq] = useState(false);
   const [pressedVisual, setPressedVisual] = useState(false);
+  const [resultsSecsLeft, setResultsSecsLeft] = useState(10);
 
-  const greenPerfRef = useRef<number | null>(null);
-  const prevCountSecRef = useRef<number>(-1);
-  const redSfxPlayedRef = useRef(false);
+  const greenShownPerfRef = useRef<number | null>(null);
+  const prevStepRef = useRef<number>(-1);
+  const prevSubStageRef = useRef<string>('');
+  const tappedRef = useRef(false);
 
   const subStage = mg.quickDrawStage || 'ready';
+  const isGreen = subStage === 'green';
+  const isDuelActive = subStage === 'red' || subStage === 'green';
   const amReady = Boolean(mg.readyPlayerIds?.includes(myPlayerId));
-  const eliminated = Boolean(mg.eliminated[myPlayerId]);
-  const finished = Boolean(mg.finished[myPlayerId]);
+  const eliminated = Boolean(mg.eliminated[myPlayerId]) || localEarlyDq;
+  const finished = Boolean(mg.finished[myPlayerId]) || localReactionMs !== null || localEarlyDq;
   const serverReactionMs = mg.quickDrawReactionMs?.[myPlayerId];
   const shownReactionMs = serverReactionMs ?? localReactionMs;
 
-  // Reset per-match refs if seed changes (e.g. Play Again in Practice Mode)
+  // Reset per-match state whenever a new match starts
   useEffect(() => {
-    setIsGreen(false);
     setLocalReactionMs(null);
-    greenPerfRef.current = null;
-    prevCountSecRef.current = -1;
-    redSfxPlayedRef.current = false;
+    setLocalEarlyDq(false);
+    setResultsSecsLeft(10);
+    greenShownPerfRef.current = null;
+    prevStepRef.current = -1;
+    prevSubStageRef.current = '';
+    tappedRef.current = false;
   }, [mg.seed]);
 
-  // High-frequency ticker for crisp 3-2-1 countdown & 10s results display
+  // Play crisp ticks on each server-stepped countdown number (3, 2, 1)
   useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), 80);
-    return () => clearInterval(id);
-  }, []);
-
-  // Countdown tick SFX (3, 2, 1) + Red Flag raise SFX at 0
-  useEffect(() => {
-    if (subStage === 'countdown' && mg.quickDrawCountdownEndsAt) {
-      const sec = Math.max(0, Math.ceil((mg.quickDrawCountdownEndsAt - now) / 1000));
-      if (sec > 0 && sec <= 3 && sec !== prevCountSecRef.current) {
-        prevCountSecRef.current = sec;
-        sfx.countdownTick(sec === 1);
+    if (subStage === 'countdown' && mg.quickDrawCountdownStep) {
+      if (mg.quickDrawCountdownStep !== prevStepRef.current) {
+        prevStepRef.current = mg.quickDrawCountdownStep;
+        sfx.countdownTick(mg.quickDrawCountdownStep === 1);
       }
-    } else if (subStage === 'active' && !redSfxPlayedRef.current) {
-      redSfxPlayedRef.current = true;
+    }
+  }, [subStage, mg.quickDrawCountdownStep]);
+
+  // Anchor exact performance.now() the instant 'green' renders on THIS phone + play stage SFX!
+  useEffect(() => {
+    if (subStage === prevSubStageRef.current) return;
+    prevSubStageRef.current = subStage;
+
+    if (subStage === 'red') {
       sfx.countdownGo();
       sfx.flagRaiseRed();
-    }
-  }, [subStage, mg.quickDrawCountdownEndsAt, now]);
-
-  // Exact millisecond Green Flag timer
-  useEffect(() => {
-    if (subStage !== 'active' || !mg.quickDrawGreenAt) return;
-    const delay = mg.quickDrawGreenAt - Date.now();
-    if (delay <= 0) {
-      if (!greenPerfRef.current) {
-        greenPerfRef.current = performance.now() + delay;
-      }
-      setIsGreen(true);
+    } else if (subStage === 'green') {
+      greenShownPerfRef.current = performance.now();
       sfx.flagSnapGreen();
-      return;
     }
-    const timer = setTimeout(() => {
-      greenPerfRef.current = performance.now();
-      setIsGreen(true);
-      sfx.flagSnapGreen();
-    }, delay);
-    return () => clearTimeout(timer);
-  }, [subStage, mg.quickDrawGreenAt]);
+  }, [subStage]);
 
-  // Victory / loss sound when results arrive
+  // Local clock-skew-proof 10-second results ticker + victory fanfare
   useEffect(() => {
-    if (mg.stage === 'results') {
-      if (mg.winnerId === myPlayerId) sfx.fanfare();
-    }
-  }, [mg.stage, mg.winnerId, myPlayerId]);
+    if (mg.stage !== 'results') return;
+    if (mg.winnerId === myPlayerId) sfx.fanfare();
+
+    const totalMs = mg.resultsDurationMs || 10000;
+    const startedPerf = performance.now();
+    setResultsSecsLeft(Math.ceil(totalMs / 1000));
+    const id = setInterval(() => {
+      const rem = Math.max(0, totalMs - (performance.now() - startedPerf));
+      setResultsSecsLeft(Math.ceil(rem / 1000));
+    }, 150);
+    return () => clearInterval(id);
+  }, [mg.stage, mg.winnerId, mg.resultsDurationMs, myPlayerId]);
 
   const handlePressStart = () => {
     if (amReady) return;
@@ -94,13 +95,17 @@ export function QuickDraw({ state, mg, myPlayerId, send, saboteurClass = '', emb
     send({ type: 'mg-ready' });
   };
 
-  const handleStopPress = () => {
-    if (subStage !== 'active' || finished || mg.stage === 'results') return;
+  const handleStopPress = (e: React.PointerEvent<HTMLButtonElement>) => {
+    e.preventDefault();
+    if (!isDuelActive || finished || tappedRef.current || mg.stage === 'results') return;
+
+    tappedRef.current = true;
     setPressedVisual(true);
     setTimeout(() => setPressedVisual(false), 160);
 
-    if (!isGreen || greenPerfRef.current === null) {
-      // Early tap before Green Flag -> DQ!
+    if (subStage === 'red') {
+      // Tapped while Santa's RED flag was up -> DQ!
+      setLocalEarlyDq(true);
       sfx.buzzer();
       if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
         try {
@@ -113,7 +118,9 @@ export function QuickDraw({ state, mg, myPlayerId, send, saboteurClass = '', emb
       return;
     }
 
-    const elapsedMs = Math.max(60, Math.round(performance.now() - greenPerfRef.current));
+    // subStage === 'green' -> exact millisecond delta since Green rendered on this phone!
+    const anchor = greenShownPerfRef.current ?? performance.now() - 180;
+    const elapsedMs = Math.max(55, Math.round(performance.now() - anchor));
     setLocalReactionMs(elapsedMs);
     sfx.stopButtonHit();
     if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
@@ -131,15 +138,7 @@ export function QuickDraw({ state, mg, myPlayerId, send, saboteurClass = '', emb
   const rivalTime = rivalId ? mg.quickDrawReactionMs?.[rivalId] : undefined;
   const rivalElim = rivalId ? mg.eliminated[rivalId] : false;
 
-  const countdownNumber =
-    subStage === 'countdown' && mg.quickDrawCountdownEndsAt
-      ? Math.max(0, Math.ceil((mg.quickDrawCountdownEndsAt - now) / 1000))
-      : 0;
-
-  const resultsSecsLeft =
-    mg.stage === 'results' && mg.resultsEndsAt
-      ? Math.max(0, Math.ceil((mg.resultsEndsAt - now) / 1000))
-      : 0;
+  const countdownStep = mg.quickDrawCountdownStep || 3;
 
   // Full-screen on all mobile phones; bounded card only inside desktop Arcade split-view
   const containerClass = embedded
@@ -156,7 +155,7 @@ export function QuickDraw({ state, mg, myPlayerId, send, saboteurClass = '', emb
       />
       <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#071326]/50 via-transparent to-[#08172b]/40" />
 
-      {/* TOP HUD BAR — Matching Reference Dark Slate Silver-Rimmed Score & Instruction Pills */}
+      {/* TOP HUD BAR — Dark Slate Silver-Rimmed Score & Instruction Pills */}
       <div className="relative z-20 pt-3 px-3 flex items-start justify-between gap-2">
         {/* Left Pill: YOUR TIME */}
         <div className="min-w-[86px] rounded-2xl bg-[#111d30]/90 border-2 border-slate-300/70 px-3 py-1.5 text-center shadow-[0_8px_20px_rgba(0,0,0,0.55),inset_0_1px_1px_rgba(255,255,255,0.35)] backdrop-blur-md">
@@ -214,7 +213,6 @@ export function QuickDraw({ state, mg, myPlayerId, send, saboteurClass = '', emb
 
       {/* CENTER-ICE 3D REFEREE SANTA (Red Flag Up -> Snaps to Green Flag Up!) */}
       <div className="pointer-events-none absolute inset-x-0 bottom-[26%] flex flex-col items-center justify-end z-10">
-        {/* Ground contact shadow on the ice under Santa's boots */}
         <div className="absolute bottom-1.5 h-5 w-36 rounded-full bg-[#091e3a]/55 blur-md" />
 
         <motion.img
@@ -227,7 +225,7 @@ export function QuickDraw({ state, mg, myPlayerId, send, saboteurClass = '', emb
           }
           transition={
             isGreen
-              ? { duration: 0.22, ease: 'easeOut' }
+              ? { duration: 0.2, ease: 'easeOut' }
               : { y: { duration: 2.2, repeat: Infinity, ease: 'easeInOut' } }
           }
           src={isGreen ? '/art/quickdraw-santa-green.png' : '/art/quickdraw-santa-red.png'}
@@ -238,7 +236,7 @@ export function QuickDraw({ state, mg, myPlayerId, send, saboteurClass = '', emb
 
       {/* LIVE PERSONAL TIME / DQ POPUP BADGE ON PLAYER'S SCREEN */}
       <AnimatePresence>
-        {(shownReactionMs !== null || eliminated || mg.stage === 'results') && subStage === 'active' && (
+        {(shownReactionMs !== null || eliminated || mg.stage === 'results') && isDuelActive && (
           <motion.div
             key="my-result-badge"
             initial={{ opacity: 0, scale: 0.8, y: 12 }}
@@ -297,18 +295,15 @@ export function QuickDraw({ state, mg, myPlayerId, send, saboteurClass = '', emb
         <button
           type="button"
           onPointerDown={handleStopPress}
-          disabled={subStage !== 'active' || finished || mg.stage === 'results'}
+          disabled={!isDuelActive || finished || mg.stage === 'results'}
           aria-label="STOP"
           className="group relative focus:outline-none select-none touch-manipulation disabled:opacity-75"
         >
-          {/* Cast shadow on the ice */}
           <div className="pointer-events-none absolute -bottom-2 inset-x-2 h-7 rounded-[50%] bg-[#06152d]/70 blur-md" />
 
           {/* Dark Matte Charcoal Beveled Arcade Housing */}
           <div className="relative h-[108px] w-[196px] sm:h-[118px] sm:w-[214px] rounded-[50%] bg-gradient-to-b from-[#3b4252] via-[#232834] to-[#12151d] p-3 shadow-[0_10px_0_#0b0e14,0_18px_28px_rgba(0,0,0,0.75),inset_0_2px_3px_rgba(255,255,255,0.22)] flex items-center justify-center">
-            {/* Inner recessed rim */}
             <div className="h-full w-full rounded-[50%] bg-[#0e1118] p-1.5 flex items-center justify-center shadow-inner">
-              {/* Glossy 3D Red Plunger Cap */}
               <div
                 className={`h-full w-full rounded-[50%] flex items-center justify-center transition-all duration-75 ${
                   eliminated
@@ -348,7 +343,6 @@ export function QuickDraw({ state, mg, myPlayerId, send, saboteurClass = '', emb
                 Santa Quick Draw
               </h1>
 
-              {/* Crisp Visual Instructions */}
               <div className="rounded-2xl bg-black/35 border border-white/15 p-3.5 text-left space-y-2.5 text-xs">
                 <div className="flex items-start gap-2.5">
                   <span className="text-lg leading-none">🚩</span>
@@ -372,7 +366,6 @@ export function QuickDraw({ state, mg, myPlayerId, send, saboteurClass = '', emb
                 </div>
               </div>
 
-              {/* Ready Status for Both Players */}
               <div className="flex flex-wrap items-center justify-center gap-2">
                 {mg.participantIds.map((pid) => {
                   const p = state.players[pid];
@@ -416,7 +409,7 @@ export function QuickDraw({ state, mg, myPlayerId, send, saboteurClass = '', emb
         )}
       </AnimatePresence>
 
-      {/* STAGE 2 OVERLAY: SYNCHRONIZED 3 - 2 - 1 COUNTDOWN */}
+      {/* STAGE 2 OVERLAY: SYNCHRONIZED 3 -> 2 -> 1 COUNTDOWN (Clears right at 0!) */}
       <AnimatePresence>
         {subStage === 'countdown' && mg.stage === 'playing' && (
           <motion.div
@@ -424,21 +417,22 @@ export function QuickDraw({ state, mg, myPlayerId, send, saboteurClass = '', emb
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
+            transition={{ duration: 0.15 }}
             className="pointer-events-none absolute inset-0 z-40 flex flex-col items-center justify-center bg-[#061121]/55 backdrop-blur-[2px]"
           >
             <div className="text-xs font-extrabold uppercase tracking-[0.28em] text-amber-200 mb-2 drop-shadow">
               Hands Hover Ready…
             </div>
             <motion.div
-              key={countdownNumber}
-              initial={{ scale: 1.5, opacity: 0 }}
+              key={`step-${countdownStep}`}
+              initial={{ scale: 1.45, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.7, opacity: 0 }}
-              transition={{ duration: 0.25 }}
+              exit={{ scale: 0.75, opacity: 0 }}
+              transition={{ duration: 0.22 }}
               className="flex h-32 w-32 items-center justify-center rounded-full bg-gradient-to-b from-red-600 to-red-900 border-4 border-amber-300 shadow-[0_0_50px_rgba(251,191,36,0.65)]"
             >
               <span className="font-display text-7xl font-extrabold text-white drop-shadow">
-                {countdownNumber > 0 ? countdownNumber : 'GO!'}
+                {countdownStep}
               </span>
             </motion.div>
           </motion.div>

@@ -11,65 +11,53 @@ interface QuickDrawHostOverlayProps {
 
 /**
  * Floating Santa Quick Draw overlay for the Host TV Screen.
+ * - Driven by server-stepped `quickDrawStage` ('ready' -> 'countdown' -> 'red' -> 'green')
  * - Keeps the central Party Circle 100% visible underneath!
- * - Plays synced countdown, flag snap, tap, DQ, and victory sound effects on the TV.
  * - Displays each player's reaction time (or DQ) popup card the instant they hit STOP,
  *   crowns the winner, and clears automatically after 10 seconds.
  */
 export function QuickDrawHostOverlay({ state }: QuickDrawHostOverlayProps) {
   const mg = state.miniGame;
-  const [now, setNow] = useState(Date.now());
-  const [isGreen, setIsGreen] = useState(false);
+  const [resultsRemMs, setResultsRemMs] = useState(10000);
 
-  const prevCountSecRef = useRef<number>(-1);
-  const redPlayedRef = useRef(false);
+  const prevStepRef = useRef<number>(-1);
+  const prevSubStageRef = useRef<string>('');
   const seenFinishedRef = useRef<Set<string>>(new Set());
   const fanfarePlayedRef = useRef(false);
 
   useEffect(() => {
-    setIsGreen(false);
-    prevCountSecRef.current = -1;
-    redPlayedRef.current = false;
+    setResultsRemMs(10000);
+    prevStepRef.current = -1;
+    prevSubStageRef.current = '';
     seenFinishedRef.current = new Set();
     fanfarePlayedRef.current = false;
   }, [mg?.seed]);
 
-  useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), 100);
-    return () => clearInterval(id);
-  }, []);
-
-  // Sync TV countdown ticks & Red Flag SFX
+  // Sync TV countdown ticks (3, 2, 1)
   useEffect(() => {
     if (!mg) return;
-    if (mg.quickDrawStage === 'countdown' && mg.quickDrawCountdownEndsAt) {
-      const sec = Math.max(0, Math.ceil((mg.quickDrawCountdownEndsAt - now) / 1000));
-      if (sec > 0 && sec <= 3 && sec !== prevCountSecRef.current) {
-        prevCountSecRef.current = sec;
-        sfx.countdownTick(sec === 1);
+    if (mg.quickDrawStage === 'countdown' && mg.quickDrawCountdownStep) {
+      if (mg.quickDrawCountdownStep !== prevStepRef.current) {
+        prevStepRef.current = mg.quickDrawCountdownStep;
+        sfx.countdownTick(mg.quickDrawCountdownStep === 1);
       }
-    } else if (mg.quickDrawStage === 'active' && !redPlayedRef.current) {
-      redPlayedRef.current = true;
+    }
+  }, [mg?.quickDrawStage, mg?.quickDrawCountdownStep]);
+
+  // Sync TV Red Flag & Green Flag SFX
+  useEffect(() => {
+    if (!mg) return;
+    const sub = mg.quickDrawStage || 'ready';
+    if (sub === prevSubStageRef.current) return;
+    prevSubStageRef.current = sub;
+
+    if (sub === 'red') {
       sfx.countdownGo();
       sfx.flagRaiseRed();
-    }
-  }, [mg?.quickDrawStage, mg?.quickDrawCountdownEndsAt, now]);
-
-  // Sync TV Green Flag whistle/chime SFX
-  useEffect(() => {
-    if (!mg || mg.quickDrawStage !== 'active' || !mg.quickDrawGreenAt) return;
-    const delay = mg.quickDrawGreenAt - Date.now();
-    if (delay <= 0) {
-      setIsGreen(true);
+    } else if (sub === 'green') {
       sfx.flagSnapGreen();
-      return;
     }
-    const t = setTimeout(() => {
-      setIsGreen(true);
-      sfx.flagSnapGreen();
-    }, delay);
-    return () => clearTimeout(t);
-  }, [mg?.quickDrawStage, mg?.quickDrawGreenAt]);
+  }, [mg?.quickDrawStage]);
 
   // Play crisp sound on Host TV the instant either player hits STOP (or DQs)
   useEffect(() => {
@@ -86,30 +74,30 @@ export function QuickDrawHostOverlay({ state }: QuickDrawHostOverlayProps) {
     }
   }, [mg?.finished, mg?.eliminated, mg?.participantIds]);
 
-  // Victory fanfare when results lock in
+  // Local clock-skew-proof 10-second auto-clear countdown + victory fanfare
   useEffect(() => {
-    if (mg?.stage === 'results' && !fanfarePlayedRef.current) {
+    if (mg?.stage !== 'results') return;
+    if (!fanfarePlayedRef.current) {
       fanfarePlayedRef.current = true;
       sfx.fanfare();
     }
-  }, [mg?.stage]);
+    const totalMs = mg.resultsDurationMs || 10000;
+    const startedPerf = performance.now();
+    setResultsRemMs(totalMs);
+    const id = setInterval(() => {
+      setResultsRemMs(Math.max(0, totalMs - (performance.now() - startedPerf)));
+    }, 120);
+    return () => clearInterval(id);
+  }, [mg?.stage, mg?.resultsDurationMs]);
 
   if (!mg || mg.gameId !== 'quick-draw') return null;
 
   const subStage = mg.quickDrawStage || 'ready';
-  const countdownSec =
-    subStage === 'countdown' && mg.quickDrawCountdownEndsAt
-      ? Math.max(0, Math.ceil((mg.quickDrawCountdownEndsAt - now) / 1000))
-      : 0;
-
-  const resultsSecsLeft =
-    mg.stage === 'results' && mg.resultsEndsAt
-      ? Math.max(0, Math.ceil((mg.resultsEndsAt - now) / 1000))
-      : 0;
-  const resultsPct =
-    mg.stage === 'results' && mg.resultsEndsAt
-      ? Math.max(0, Math.min(100, ((mg.resultsEndsAt - now) / 10000) * 100))
-      : 100;
+  const isGreen = subStage === 'green';
+  const countdownStep = mg.quickDrawCountdownStep || 3;
+  const totalResultsMs = mg.resultsDurationMs || 10000;
+  const resultsSecsLeft = Math.ceil(resultsRemMs / 1000);
+  const resultsPct = Math.max(0, Math.min(100, (resultsRemMs / totalResultsMs) * 100));
 
   const anyFinished = mg.participantIds.some((id) => mg.finished[id]) || mg.stage === 'results';
 
@@ -140,7 +128,7 @@ export function QuickDrawHostOverlay({ state }: QuickDrawHostOverlayProps) {
             ) : subStage === 'ready' ? (
               'Players: Tap START on Your Phones!'
             ) : subStage === 'countdown' ? (
-              `Starting in ${countdownSec || 'GO!'}…`
+              `Starting in ${countdownStep}…`
             ) : isGreen ? (
               <span className="text-[#4ade80]">🟢 GREEN FLAG UP! SMASH STOP!</span>
             ) : (
@@ -173,11 +161,11 @@ export function QuickDrawHostOverlay({ state }: QuickDrawHostOverlayProps) {
         )}
       </motion.div>
 
-      {/* Center Countdown Badge during 3-2-1 */}
+      {/* Center Countdown Badge during 3 -> 2 -> 1 */}
       <AnimatePresence>
         {subStage === 'countdown' && mg.stage === 'playing' && (
           <motion.div
-            key={`tv-cd-${countdownSec}`}
+            key={`tv-cd-${countdownStep}`}
             initial={{ scale: 1.45, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
             exit={{ scale: 0.75, opacity: 0 }}
@@ -185,7 +173,7 @@ export function QuickDrawHostOverlay({ state }: QuickDrawHostOverlayProps) {
             className="my-auto flex h-28 w-28 items-center justify-center rounded-full bg-gradient-to-b from-red-600 to-red-900 border-4 border-amber-300 shadow-[0_0_45px_rgba(251,191,36,0.6)]"
           >
             <span className="font-display text-6xl font-extrabold text-white">
-              {countdownSec > 0 ? countdownSec : 'GO!'}
+              {countdownStep}
             </span>
           </motion.div>
         )}
@@ -267,7 +255,7 @@ export function QuickDrawHostOverlay({ state }: QuickDrawHostOverlayProps) {
             </div>
 
             {/* 10-Second Auto-Clear Bar when Game Ends */}
-            {mg.stage === 'results' && mg.resultsEndsAt && (
+            {mg.stage === 'results' && !state.practiceMode && (
               <div className="rounded-2xl bg-[#0e1b2e]/92 border border-amber-300/45 px-4 py-2 text-center shadow-xl w-72">
                 <div className="text-[11px] font-extrabold text-amber-200">
                   Clearing scoreboard in {resultsSecsLeft}s…

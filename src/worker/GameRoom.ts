@@ -67,6 +67,7 @@ export class GameRoom extends DurableObject {
   private tickTimer: ReturnType<typeof setInterval> | null = null;
   private botTimer: ReturnType<typeof setTimeout> | null = null;
   private continueTimer: ReturnType<typeof setTimeout> | null = null;
+  private quickDrawTimers: ReturnType<typeof setTimeout>[] = [];
   private onContinueCallback: (() => void) | null = null;
   private usedChaosInRound = new Set<ChaosEventId>();
   private lastChaosId: ChaosEventId | null = null;
@@ -231,6 +232,10 @@ export class GameRoom extends DurableObject {
       clearTimeout(this.continueTimer);
       this.continueTimer = null;
     }
+    for (const t of this.quickDrawTimers) {
+      clearTimeout(t);
+    }
+    this.quickDrawTimers = [];
     this.onContinueCallback = null;
     if (this.stateData) {
       this.stateData.continueGate = null;
@@ -277,6 +282,10 @@ export class GameRoom extends DurableObject {
       clearTimeout(this.continueTimer);
       this.continueTimer = null;
     }
+    for (const t of this.quickDrawTimers) {
+      clearTimeout(t);
+    }
+    this.quickDrawTimers = [];
     this.onContinueCallback = null;
     if (this.stateData) {
       this.stateData.continueGate = null;
@@ -943,22 +952,15 @@ export class GameRoom extends DurableObject {
         if (
           mg.gameId !== 'quick-draw' ||
           mg.stage !== 'playing' ||
-          mg.quickDrawStage !== 'active' ||
+          (mg.quickDrawStage !== 'red' && mg.quickDrawStage !== 'green') ||
           !mg.participantIds.includes(conn.playerId)
         ) {
           return;
         }
         if (mg.finished[conn.playerId]) return;
-        const now = Date.now();
-        const greenAt = mg.quickDrawGreenAt || now;
-        const hasValidClientReaction =
-          typeof msg.reactionMs === 'number' &&
-          msg.reactionMs >= 1 &&
-          msg.reactionMs <= 6000 &&
-          now >= greenAt - 120;
 
-        if (now < greenAt && !hasValidClientReaction) {
-          // Tapped before Santa raised the Green flag -> DQ!
+        if (mg.quickDrawStage === 'red') {
+          // Tapped while Santa's RED flag was still up -> true early tap DQ!
           mg.eliminated[conn.playerId] = true;
           mg.finished[conn.playerId] = true;
           mg.scores[conn.playerId] = -9999;
@@ -974,20 +976,25 @@ export class GameRoom extends DurableObject {
           return;
         }
 
-        const rawReaction = hasValidClientReaction ? Math.round(msg.reactionMs!) : Math.max(1, now - greenAt);
-        const reaction = Math.max(60, Math.min(5000, rawReaction));
+        // quickDrawStage === 'green' -> 100% guaranteed valid Green tap (immune to phone clock skew!)
+        const now = Date.now();
+        const serverElapsed = Math.max(80, now - (mg.quickDrawGreenAt || now));
+        const rawReaction =
+          typeof msg.reactionMs === 'number' && Number.isFinite(msg.reactionMs) && msg.reactionMs >= 40
+            ? Math.round(msg.reactionMs)
+            : serverElapsed;
+        const reaction = Math.max(50, Math.min(5000, rawReaction));
+
         mg.quickDrawReactionMs = { ...(mg.quickDrawReactionMs || {}), [conn.playerId]: reaction };
         mg.scores[conn.playerId] = Math.max(1, 10000 - reaction);
         mg.finished[conn.playerId] = true;
         mg.statusText[conn.playerId] = `${reaction} ms ⚡`;
 
-        // Give remaining alive opponent(s) up to 3 seconds after Green to also tap STOP so both times show!
         const allDone = mg.participantIds.every((id) => mg.finished[id]);
         if (allDone) {
           this.resolveMiniGame();
           return;
         }
-        mg.endsAt = Math.min(mg.endsAt, Math.max(now + 1200, greenAt + 3000));
         this.broadcastState();
         return;
       }
@@ -2074,55 +2081,96 @@ export class GameRoom extends DurableObject {
       clearTimeout(this.botTimer);
       this.botTimer = null;
     }
+    for (const t of this.quickDrawTimers) clearTimeout(t);
+    this.quickDrawTimers = [];
 
-    const now = Date.now();
-    const countdownMs = 3200;
-    const redHoldMs = 2000 + Math.floor(Math.random() * 3800);
+    // Server-stepped 3 -> 2 -> 1 -> RED -> GREEN so mobile clock skew NEVER skips numbers or false-DQs!
     mg.quickDrawStage = 'countdown';
-    mg.quickDrawCountdownEndsAt = now + countdownMs;
-    mg.quickDrawGreenAt = now + countdownMs + redHoldMs;
-    mg.endsAt = mg.quickDrawGreenAt + 3500;
+    mg.quickDrawCountdownStep = 3;
+    mg.endsAt = Date.now() + 20000;
     mg.participantIds.forEach((id) => {
-      mg.statusText[id] = 'Countdown...';
+      mg.statusText[id] = '3...';
     });
     this.broadcastState();
 
-    // Flip from 3-2-1 countdown to active Red Flag hold at 0!
-    setTimeout(() => {
-      if (st.phase !== 'minigame' || st.miniGame !== mg || mg.stage !== 'playing') return;
-      mg.quickDrawStage = 'active';
-      mg.participantIds.forEach((id) => {
-        if (!mg.finished[id]) mg.statusText[id] = 'Waiting for Green...';
-      });
-      this.broadcastState();
-      this.startStandardMiniGameTimer();
+    this.quickDrawTimers.push(
+      setTimeout(() => {
+        if (st.phase !== 'minigame' || st.miniGame !== mg || mg.stage !== 'playing') return;
+        mg.quickDrawCountdownStep = 2;
+        mg.participantIds.forEach((id) => {
+          mg.statusText[id] = '2...';
+        });
+        this.broadcastState();
+      }, 1000)
+    );
 
-      // Schedule bot reaction taps after Green flag goes up
-      const botIds = mg.participantIds.filter((id) => st.players[id]?.isBot);
-      for (const botId of botIds) {
-        const botReaction = 255 + Math.floor(Math.random() * 320);
-        const waitMs = Math.max(200, (mg.quickDrawGreenAt || Date.now()) - Date.now() + botReaction);
-        setTimeout(() => {
-          if (
-            st.phase !== 'minigame' ||
-            st.miniGame !== mg ||
-            mg.stage !== 'playing' ||
-            mg.finished[botId]
-          ) {
-            return;
-          }
-          mg.quickDrawReactionMs = { ...(mg.quickDrawReactionMs || {}), [botId]: botReaction };
-          mg.scores[botId] = Math.max(1, 10000 - botReaction);
-          mg.finished[botId] = true;
-          mg.statusText[botId] = `${botReaction} ms ⚡`;
-          if (mg.participantIds.every((id) => mg.finished[id])) {
-            this.resolveMiniGame();
-          } else {
-            this.broadcastState();
-          }
-        }, waitMs);
-      }
-    }, countdownMs);
+    this.quickDrawTimers.push(
+      setTimeout(() => {
+        if (st.phase !== 'minigame' || st.miniGame !== mg || mg.stage !== 'playing') return;
+        mg.quickDrawCountdownStep = 1;
+        mg.participantIds.forEach((id) => {
+          mg.statusText[id] = '1...';
+        });
+        this.broadcastState();
+      }, 2000)
+    );
+
+    // At 3000ms (0!): countdown clears immediately and Santa raises the RED flag!
+    const redHoldMs = 2000 + Math.floor(Math.random() * 3600);
+    this.quickDrawTimers.push(
+      setTimeout(() => {
+        if (st.phase !== 'minigame' || st.miniGame !== mg || mg.stage !== 'playing') return;
+        mg.quickDrawStage = 'red';
+        mg.quickDrawCountdownStep = 0;
+        mg.participantIds.forEach((id) => {
+          if (!mg.finished[id]) mg.statusText[id] = 'Waiting for Green...';
+        });
+        this.broadcastState();
+      }, 3000)
+    );
+
+    // After random hold, Santa drops Red and raises the GREEN flag!
+    this.quickDrawTimers.push(
+      setTimeout(() => {
+        if (st.phase !== 'minigame' || st.miniGame !== mg || mg.stage !== 'playing') return;
+        const greenNow = Date.now();
+        mg.quickDrawStage = 'green';
+        mg.quickDrawGreenAt = greenNow;
+        mg.endsAt = greenNow + 3200; // 3.2s window after Green so both players log reaction times!
+        mg.participantIds.forEach((id) => {
+          if (!mg.finished[id]) mg.statusText[id] = 'GREEN! TAP STOP!';
+        });
+        this.broadcastState();
+        this.startStandardMiniGameTimer();
+
+        // Schedule bot reaction taps after Green flag goes up
+        const botIds = mg.participantIds.filter((id) => st.players[id]?.isBot);
+        for (const botId of botIds) {
+          const botReaction = 265 + Math.floor(Math.random() * 320);
+          this.quickDrawTimers.push(
+            setTimeout(() => {
+              if (
+                st.phase !== 'minigame' ||
+                st.miniGame !== mg ||
+                mg.stage !== 'playing' ||
+                mg.finished[botId]
+              ) {
+                return;
+              }
+              mg.quickDrawReactionMs = { ...(mg.quickDrawReactionMs || {}), [botId]: botReaction };
+              mg.scores[botId] = Math.max(1, 10000 - botReaction);
+              mg.finished[botId] = true;
+              mg.statusText[botId] = `${botReaction} ms ⚡`;
+              if (mg.participantIds.every((id) => mg.finished[id])) {
+                this.resolveMiniGame();
+              } else {
+                this.broadcastState();
+              }
+            }, botReaction)
+          );
+        }
+      }, 3000 + redHoldMs)
+    );
   }
 
   private createDefuseState(participantIds: string[]): DefuseState {
@@ -2606,7 +2654,7 @@ export class GameRoom extends DurableObject {
     mg.stage = 'results';
     mg.winnerId = winnerId;
     mg.loserIds = mg.participantIds.filter((id) => id !== winnerId);
-    mg.resultsEndsAt = Date.now() + resultsHoldMs;
+    mg.resultsDurationMs = resultsHoldMs;
     const winner = st.players[winnerId];
     this.logEvent(`🏆 ${winner.name} won ${MINI_GAMES[mg.gameId].name}!`);
 
