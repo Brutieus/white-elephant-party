@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Eye,
@@ -117,7 +117,7 @@ export function PlayerController({ initialRoomCode, onExit }: PlayerControllerPr
     return () => sock.close();
   }, [joinedRoom]);
 
-  const send = (msg: ClientMessage) => socketRef.current?.send(msg);
+  const send = useCallback((msg: ClientMessage) => socketRef.current?.send(msg), []);
 
   const handleJoinRoomSubmit = (e: React.FormEvent) => {
     e.preventDefault();

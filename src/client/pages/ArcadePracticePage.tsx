@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import QRCode from 'qrcode';
 import {
@@ -115,7 +115,7 @@ export function ArcadePracticePage({ roomCode, initialMode, onExit }: ArcadePrac
     }
   }, [state?.santaSpeech]);
 
-  const send = (msg: ClientMessage) => socketRef.current?.send(msg);
+  const send = useCallback((msg: ClientMessage) => socketRef.current?.send(msg), []);
 
   const launchGame = (gameId: MiniGameId) => {
     sfx.jingleChime();

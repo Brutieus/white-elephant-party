@@ -75,6 +75,28 @@ function generateGiftQueue(seed: number, count = 80): GiftSpec[] {
   return out;
 }
 
+function roundedRectPath(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number
+) {
+  const rad = Math.max(0, Math.min(r, w / 2, h / 2));
+  ctx.beginPath();
+  ctx.moveTo(x + rad, y);
+  ctx.lineTo(x + w - rad, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + rad);
+  ctx.lineTo(x + w, y + h - rad);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - rad, y + h);
+  ctx.lineTo(x + rad, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - rad);
+  ctx.lineTo(x, y + rad);
+  ctx.quadraticCurveTo(x, y, x + rad, y);
+  ctx.closePath();
+}
+
 function draw3DPresent(
   ctx: CanvasRenderingContext2D,
   w: number,
@@ -92,8 +114,7 @@ function draw3DPresent(
   grad.addColorStop(1, style.bgDark);
 
   ctx.save();
-  ctx.beginPath();
-  ctx.roundRect(-hw, -hh, w, h, r);
+  roundedRectPath(ctx, -hw, -hh, w, h, r);
   ctx.fillStyle = grad;
   ctx.fill();
 
@@ -180,8 +201,7 @@ function draw3DPresent(
   ctx.restore();
 
   // Crisp subtle outline
-  ctx.beginPath();
-  ctx.roundRect(-hw, -hh, w, h, r);
+  roundedRectPath(ctx, -hw, -hh, w, h, r);
   ctx.strokeStyle = 'rgba(20, 12, 8, 0.42)';
   ctx.lineWidth = 1.4;
   ctx.stroke();
@@ -248,6 +268,8 @@ export function PresentStacker({
 
   const dropTriggerRef = useRef<(() => void) | null>(null);
   const queueRef = useRef<GiftSpec[]>(generateGiftQueue(mg?.seed || 777));
+  const sendRef = useRef(send);
+  sendRef.current = send;
 
   const isAnnounceLock = state.phase === 'game-announce';
   const introStage = isAnnounceLock ? 'ready' : mg?.introStage || 'active';
@@ -261,6 +283,7 @@ export function PresentStacker({
     setBoxCount(0);
     setFinishHoldPct(0);
     setSecsLeft(25);
+    setDropCooldown(false);
     setNextGiftIndex(1);
   }, [mg?.seed]);
 
@@ -348,9 +371,9 @@ export function PresentStacker({
     const stackSpanPx = Math.max(120, tableSurfaceY - finishLineY);
 
     const engine = Matter.Engine.create({
-      gravity: { x: 0, y: 1.55, scale: 0.001 },
-      positionIterations: 10,
-      velocityIterations: 8,
+      gravity: { x: 0, y: 1.5, scale: 0.001 },
+      positionIterations: 12,
+      velocityIterations: 10,
     });
 
     // Sturdy flat tabletop collider (open air beyond left/right edges so rolling boxes plummet off!)
@@ -361,10 +384,10 @@ export function PresentStacker({
       36,
       {
         isStatic: true,
-        friction: 0.9,
+        friction: 0.92,
         frictionStatic: 1.0,
         restitution: 0.0,
-        chamfer: { radius: 6 },
+        slop: 0.01,
       }
     );
     Matter.World.add(engine.world, tableBody);
@@ -392,25 +415,31 @@ export function PresentStacker({
       }
     });
 
-    // Crane state
-    let clawX = W * 0.5;
-    let clawDir = 1;
-    const clawSpeedPxPerSec = W * 0.44;
+    // Smooth, gentle overhead crane sweep (~2.65s across the top of the screen, ~5.3s full cycle)
+    const centerX = W * 0.5;
+    const sweepAmpX = W * 0.31; // Sweeps smoothly from 0.19W to 0.81W across the tabletop!
+    const omegaRadPerSec = 1.18; // Fast enough to challenge timing, slow & gentle enough to be super fun!
+    let craneElapsedSec = 0;
+    let clawX = centerX;
+    let clawVelPxPerSec = sweepAmpX * omegaRadPerSec;
+
     let currentIdx = 0;
     let holdingGift = true;
     let clawOpenAmt = 0; // 0 = closed holding box, 1 = open dropped
-    let reloadAt = 0;
+    let reloadAtPerf = 0;
+    setDropCooldown(false);
+    setNextGiftIndex(1);
 
     // Finish line 1.5s hold state & server telemetry
     let finishHoldMs = 0;
     let lastHoldChimeStep = 0;
     let wonSent = false;
-    let lastReportPerf = 0;
-    let lastReportedScore = -1;
+    let lastReportPerf = performance.now();
+    let lastReportedScore = 0;
 
     dropTriggerRef.current = () => {
       const nowPerf = performance.now();
-      if (!holdingGift || wonSent || nowPerf < reloadAt) return;
+      if (!holdingGift || wonSent || nowPerf < reloadAtPerf) return;
 
       const spec = queueRef.current[currentIdx % queueRef.current.length];
       const bw = Math.round(spec.wRatio * W);
@@ -418,15 +447,16 @@ export function PresentStacker({
       const spawnY = clawPivotY + 34 + bh / 2;
 
       const body = Matter.Bodies.rectangle(clawX, spawnY, bw, bh, {
-        restitution: 0.015, // Heavy package — does NOT bounce!
-        friction: 0.82,
-        frictionStatic: 0.98,
-        frictionAir: 0.014,
-        density: 0.005,
-        chamfer: { radius: 3 },
+        restitution: 0.0, // Heavy package — zero bounce!
+        friction: 0.88,
+        frictionStatic: 1.0,
+        frictionAir: 0.012,
+        density: 0.006,
+        slop: 0.01,
       });
-      // Subtle carry momentum from moving crane
-      Matter.Body.setVelocity(body, { x: clawDir * 0.65, y: 1.2 });
+      // Gentle carry drift from crane + immediate downward release so box drops cleanly out of open claws
+      const carryVx = Math.max(-0.45, Math.min(0.45, clawVelPxPerSec * 0.0022));
+      Matter.Body.setVelocity(body, { x: carryVx, y: 1.6 });
       Matter.World.add(engine.world, body);
 
       boxes.push({
@@ -442,43 +472,41 @@ export function PresentStacker({
       sfx.clawRelease();
       holdingGift = false;
       clawOpenAmt = 1;
-      reloadAt = nowPerf + 400;
+      reloadAtPerf = nowPerf + 460;
       setDropCooldown(true);
 
       currentIdx += 1;
       setNextGiftIndex(currentIdx + 1);
     };
 
-    let lastFrame = performance.now();
+    let lastFramePerf = performance.now();
     let rafId = 0;
+    let cancelled = false;
 
-    const stepFrame = (nowPerf: number) => {
-      const dtMs = Math.min(32, Math.max(8, nowPerf - lastFrame));
-      lastFrame = nowPerf;
+    const stepFrame = () => {
+      if (cancelled) return;
+      const nowPerf = performance.now();
+      const dtMs = Math.min(32, Math.max(8, nowPerf - lastFramePerf));
+      lastFramePerf = nowPerf;
       const dtSec = dtMs / 1000;
 
-      // 1. Move Crane Side-to-Side
-      const minX = W * 0.19;
-      const maxX = W * 0.81;
-      clawX += clawDir * clawSpeedPxPerSec * dtSec;
-      if (clawX >= maxX) {
-        clawX = maxX;
-        clawDir = -1;
-      } else if (clawX <= minX) {
-        clawX = minX;
-        clawDir = 1;
-      }
+      // 1. Gently Glide Crane Side-to-Side Across Top of Screen
+      craneElapsedSec += dtSec;
+      const phase = craneElapsedSec * omegaRadPerSec;
+      clawX = centerX + Math.sin(phase) * sweepAmpX;
+      clawVelPxPerSec = Math.cos(phase) * sweepAmpX * omegaRadPerSec;
 
-      // Reload next gift into claw after 400ms
-      if (!holdingGift && nowPerf >= reloadAt && !wonSent) {
+      // Reload next gift into claw arms after 460ms
+      if (!holdingGift && nowPerf >= reloadAtPerf && !wonSent) {
         holdingGift = true;
         clawOpenAmt = 0;
         setDropCooldown(false);
       } else if (!holdingGift) {
-        clawOpenAmt = Math.max(0.35, clawOpenAmt - dtSec * 1.2);
+        const reloadProgress = Math.max(0, Math.min(1, 1 - (reloadAtPerf - nowPerf) / 460));
+        clawOpenAmt = reloadProgress < 0.7 ? 1 : 1 - ((reloadProgress - 0.7) / 0.3) * 0.85;
       }
 
-      // 2. Step Physics (sub-stepped 2x for ultra-stable heavy stacking!)
+      // 2. Step Physics (sub-stepped 2x at fixed-safe delta for ultra-stable heavy stacking!)
       Matter.Engine.update(engine, dtMs / 2);
       Matter.Engine.update(engine, dtMs / 2);
 
@@ -508,7 +536,7 @@ export function PresentStacker({
           continue;
         }
 
-        // Count settled/supported boxes on the table (dropped >= 350ms ago, not in fast free-fall, above table)
+        // Count settled/supported boxes on the table (dropped >= 320ms ago, not in fast free-fall, above table)
         const ageMs = nowPerf - b.droppedAt;
         const speed = Math.hypot(vel.x, vel.y);
         if (
@@ -547,7 +575,7 @@ export function PresentStacker({
         if (finishHoldMs >= 1500) {
           wonSent = true;
           sfx.fanfare();
-          send({
+          sendRef.current({
             type: 'mg-score',
             score: 1000 + onTableCount,
             finished: true,
@@ -564,12 +592,12 @@ export function PresentStacker({
         }
       }
 
-      // Stream live height score to server every ~320ms
+      // Stream live height score to server every ~350ms when height/count changes
       const computedScore = rawPct * 10 + onTableCount;
-      if (!wonSent && nowPerf - lastReportPerf > 320 && computedScore !== lastReportedScore) {
+      if (!wonSent && nowPerf - lastReportPerf > 350 && computedScore !== lastReportedScore) {
         lastReportPerf = nowPerf;
         lastReportedScore = computedScore;
-        send({
+        sendRef.current({
           type: 'mg-score',
           score: computedScore,
           finished: false,
@@ -581,7 +609,7 @@ export function PresentStacker({
 
       // ==================== 4. RENDER WORKSHOP CRANE, SHIMMERY LINE & PRESENTS ====================
       ctx.save();
-      ctx.scale(dpr, dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, W, H);
 
       // A. White Shimmery Finish Line right underneath the crane & carried package!
@@ -641,7 +669,7 @@ export function PresentStacker({
       ctx.fillStyle = beamGrad;
       ctx.fillRect(0, railY - 6, W, 12);
 
-      // Subtle vertical laser alignment guide from claw
+      // Subtle vertical alignment guide from claw
       if (holdingGift) {
         ctx.save();
         ctx.strokeStyle = 'rgba(255, 255, 255, 0.13)';
@@ -682,13 +710,12 @@ export function PresentStacker({
       ctx.fillRect(-10, 4, 20, mastH);
       // Dark collar block
       ctx.fillStyle = '#1f2937';
-      ctx.beginPath();
-      ctx.roundRect(-17, mastH - 2, 34, 14, 4);
+      roundedRectPath(ctx, -17, mastH - 2, 34, 14, 4);
       ctx.fill();
 
-      // Left & Right Pincer Arms
-      const spreadAngle = holdingGift ? 0.14 : 0.56;
-      const gripHalfW = holdingGift ? activeW * 0.52 : activeW * 0.68;
+      // Left & Right Pincer Arms (smoothly open on release & close on reload)
+      const spreadAngle = 0.14 + clawOpenAmt * 0.42;
+      const gripHalfW = activeW * (0.52 + clawOpenAmt * 0.16);
       for (const side of [-1, 1] as const) {
         ctx.save();
         ctx.translate(side * 12, mastH + 6);
@@ -703,7 +730,7 @@ export function PresentStacker({
         ctx.lineTo(side * (gripHalfW - 12), 44);
         ctx.stroke();
 
-        // Dark rubberized claw tip & pivot bolt
+        // Dark rubberized claw pivot bolt
         ctx.fillStyle = '#111827';
         ctx.beginPath();
         ctx.arc(0, 0, 3.5, 0, Math.PI * 2);
@@ -712,7 +739,7 @@ export function PresentStacker({
       }
       ctx.restore();
 
-      // E. Subtle edge markers on tabletop drop-off limits
+      // E. Subtle edge highlight on tabletop drop-off limits
       ctx.fillStyle = 'rgba(251, 191, 36, 0.28)';
       ctx.fillRect(tableLeftX, tableSurfaceY - 2, tableWidth, 2.5);
 
@@ -731,12 +758,13 @@ export function PresentStacker({
 
     rafId = requestAnimationFrame(stepFrame);
     return () => {
+      cancelled = true;
       cancelAnimationFrame(rafId);
       Matter.World.clear(engine.world, false);
       Matter.Engine.clear(engine);
       dropTriggerRef.current = null;
     };
-  }, [isPlayingActive, mg?.seed, send]);
+  }, [isPlayingActive, mg?.seed]);
 
   const rivalId = mg?.participantIds.find((id) => id !== myPlayerId);
   const rival = rivalId ? state.players[rivalId] : null;
@@ -830,6 +858,9 @@ export function PresentStacker({
             type="button"
             onPointerDown={(e) => {
               e.preventDefault();
+              dropTriggerRef.current?.();
+            }}
+            onClick={() => {
               dropTriggerRef.current?.();
             }}
             disabled={dropCooldown}
