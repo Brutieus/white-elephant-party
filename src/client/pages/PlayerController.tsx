@@ -39,12 +39,19 @@ interface PlayerControllerProps {
 }
 
 export function PlayerController({ initialRoomCode, onExit }: PlayerControllerProps) {
+  const urlIsArcade =
+    typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('arcade') === '1';
   const [roomCode, setRoomCode] = useState(initialRoomCode);
   const [joinedRoom, setJoinedRoom] = useState(initialRoomCode.length >= 4 ? initialRoomCode : '');
   const [state, setState] = useState<RoomState | null>(null);
   const [myPlayerId, setMyPlayerId] = useState<string | null>(null);
   const [connected, setConnected] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const isArcadeSession =
+    urlIsArcade ||
+    Boolean(state?.practiceMode) ||
+    Boolean(joinedRoom && sessionStorage.getItem(`wep_arcade_flag_${joinedRoom}`) === '1');
 
   // Join form
   const [name, setName] = useState('');
@@ -84,8 +91,19 @@ export function PlayerController({ initialRoomCode, onExit }: PlayerControllerPr
           setMyPlayerId(msg.playerId);
           setState(msg.state);
           sessionStorage.setItem(`wep_pid_${joinedRoom}`, msg.playerId);
+          if (msg.state.practiceMode || urlIsArcade) {
+            sessionStorage.setItem(`wep_arcade_flag_${joinedRoom}`, '1');
+          }
+          const meJoined = msg.state.players[msg.playerId];
+          if (meJoined) {
+            sessionStorage.setItem(`wep_name_${joinedRoom}`, meJoined.name);
+            sessionStorage.setItem(`wep_avatar_${joinedRoom}`, meJoined.avatar);
+          }
         } else if (msg.type === 'state') {
           setState(msg.state);
+          if (msg.state.practiceMode || urlIsArcade) {
+            sessionStorage.setItem(`wep_arcade_flag_${joinedRoom}`, '1');
+          }
           if (msg.yourPlayerId) {
             setMyPlayerId(msg.yourPlayerId);
             sessionStorage.setItem(`wep_pid_${joinedRoom}`, msg.yourPlayerId);
@@ -106,10 +124,21 @@ export function PlayerController({ initialRoomCode, onExit }: PlayerControllerPr
           pendingJoinRef.current = null;
           return;
         }
-        // Always read latest saved playerId on every reconnect so server re-binds conn.playerId!
+        // Always read latest saved playerId + name + Arcade flag on reconnect so Worker restarts never drop to Gift Circle!
         const latestSavedId = sessionStorage.getItem(`wep_pid_${joinedRoom}`);
+        const savedName = sessionStorage.getItem(`wep_name_${joinedRoom}`) || '';
+        const savedAvatar = sessionStorage.getItem(`wep_avatar_${joinedRoom}`) || AVATARS[0];
+        const savedArcade =
+          urlIsArcade || sessionStorage.getItem(`wep_arcade_flag_${joinedRoom}`) === '1';
         if (latestSavedId) {
-          sock.send({ type: 'player-join', playerId: latestSavedId, name: '', avatar: AVATARS[0], clue: '' });
+          sock.send({
+            type: 'player-join',
+            playerId: latestSavedId,
+            name: savedName,
+            avatar: savedAvatar,
+            clue: savedArcade ? 'Arcade' : '',
+            practiceMode: savedArcade || undefined,
+          });
         }
       }
     );
@@ -124,12 +153,18 @@ export function PlayerController({ initialRoomCode, onExit }: PlayerControllerPr
     const cleaned = roomCode.trim().toUpperCase();
     if (cleaned.length < 4 || !name.trim()) return;
     sfx.pop();
+    sessionStorage.setItem(`wep_name_${cleaned}`, name.trim());
+    sessionStorage.setItem(`wep_avatar_${cleaned}`, avatar);
+    if (isArcadeSession) {
+      sessionStorage.setItem(`wep_arcade_flag_${cleaned}`, '1');
+    }
     const joinPayload: ClientMessage = {
       type: 'player-join',
       name: name.trim(),
       avatar,
-      clue: clue.trim() || 'Mystery Box',
-      secretContents: secretContents.trim() || undefined,
+      clue: isArcadeSession ? 'Arcade' : clue.trim() || 'Mystery Box',
+      secretContents: isArcadeSession ? undefined : secretContents.trim() || undefined,
+      practiceMode: isArcadeSession || undefined,
     };
     if (!joinedRoom || joinedRoom !== cleaned) {
       pendingJoinRef.current = joinPayload;
@@ -157,8 +192,14 @@ export function PlayerController({ initialRoomCode, onExit }: PlayerControllerPr
               alt="White Elephant Party"
               className="mx-auto mb-2 h-20 w-20 rounded-2xl object-cover border-2 border-amber-300/80 shadow-lg"
             />
-            <h1 className="font-display text-3xl font-extrabold text-amber-100">Join Party</h1>
-            <p className="text-xs text-amber-100/70 mt-1">Pick your 3D character &amp; control the party from your phone</p>
+            <h1 className="font-display text-3xl font-extrabold text-amber-100">
+              {isArcadeSession ? 'Join Mini-Game Arcade' : 'Join Party'}
+            </h1>
+            <p className="text-xs text-amber-100/70 mt-1">
+              {isArcadeSession
+                ? 'Pick your 3D character & play live Arcade mini-games from your phone!'
+                : 'Pick your 3D character & control the party from your phone'}
+            </p>
           </div>
 
           {errorMsg && (
@@ -228,39 +269,43 @@ export function PlayerController({ initialRoomCode, onExit }: PlayerControllerPr
               </div>
             </div>
 
-            <div>
-              <label className="block text-[11px] font-extrabold uppercase tracking-wider text-amber-200 mb-1">
-                2-Word Mystery Gift Clue (Optional)
-              </label>
-              <input
-                type="text"
-                maxLength={28}
-                value={clue}
-                onChange={(e) => setClue(e.target.value)}
-                placeholder='e.g. "Heavy & Rattles"'
-                className="w-full rounded-xl border border-white/15 bg-[#071512] px-4 py-2.5 text-sm text-white focus:border-amber-400 focus:outline-none"
-              />
-            </div>
+            {!isArcadeSession && (
+              <>
+                <div>
+                  <label className="block text-[11px] font-extrabold uppercase tracking-wider text-amber-200 mb-1">
+                    2-Word Mystery Gift Clue (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={28}
+                    value={clue}
+                    onChange={(e) => setClue(e.target.value)}
+                    placeholder='e.g. "Heavy & Rattles"'
+                    className="w-full rounded-xl border border-white/15 bg-[#071512] px-4 py-2.5 text-sm text-white focus:border-amber-400 focus:outline-none"
+                  />
+                </div>
 
-            <div>
-              <label className="block text-[11px] font-extrabold uppercase tracking-wider text-amber-200/80 mb-1">
-                Secret Gift Contents (Optional — only shown on Secret Peeks &amp; Big Reveal)
-              </label>
-              <input
-                type="text"
-                maxLength={60}
-                value={secretContents}
-                onChange={(e) => setSecretContents(e.target.value)}
-                placeholder="e.g. Heated Blanket or Lego Set"
-                className="w-full rounded-xl border border-white/15 bg-[#071512] px-4 py-2.5 text-sm text-white focus:border-amber-400 focus:outline-none"
-              />
-            </div>
+                <div>
+                  <label className="block text-[11px] font-extrabold uppercase tracking-wider text-amber-200/80 mb-1">
+                    Secret Gift Contents (Optional — only shown on Secret Peeks &amp; Big Reveal)
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={60}
+                    value={secretContents}
+                    onChange={(e) => setSecretContents(e.target.value)}
+                    placeholder="e.g. Heated Blanket or Lego Set"
+                    className="w-full rounded-xl border border-white/15 bg-[#071512] px-4 py-2.5 text-sm text-white focus:border-amber-400 focus:outline-none"
+                  />
+                </div>
+              </>
+            )}
 
             <button
               type="submit"
               className="w-full rounded-2xl bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-500 py-4 text-base font-extrabold text-amber-950 shadow-xl active:scale-95 transition"
             >
-              🎄 Enter Circle
+              {isArcadeSession ? '🎮 Enter Arcade Room' : '🎄 Enter Circle'}
             </button>
           </form>
         </div>
@@ -291,11 +336,17 @@ export function PlayerController({ initialRoomCode, onExit }: PlayerControllerPr
               <span className="font-extrabold text-sm text-white truncate">{me.name}</span>
               <span className={`h-2 w-2 rounded-full shrink-0 ${connected ? 'bg-emerald-400' : 'bg-rose-500'}`} />
             </div>
-            {myGift && (
-              <div className="text-[11px] font-semibold text-amber-200 truncate flex items-center gap-1">
-                <Gift className="h-3 w-3 shrink-0" />
-                Holding #{myGift.labelNumber} "{myGift.clue}"
+            {isArcadeSession ? (
+              <div className="text-[11px] font-semibold text-emerald-300 truncate">
+                🎮 Mini-Game Arcade · Room {state.roomCode}
               </div>
+            ) : (
+              myGift && (
+                <div className="text-[11px] font-semibold text-amber-200 truncate flex items-center gap-1">
+                  <Gift className="h-3 w-3 shrink-0" />
+                  Holding #{myGift.labelNumber} "{myGift.clue}"
+                </div>
+              )
             )}
           </div>
         </div>
@@ -411,10 +462,10 @@ export function PlayerController({ initialRoomCode, onExit }: PlayerControllerPr
             <div className="glass-card rounded-3xl p-4 space-y-3">
               <div className="text-center">
                 <h2 className="font-display text-2xl font-extrabold text-white">
-                  {state.practiceMode ? `Mini-Game Arcade ${state.roomCode}` : `Room ${state.roomCode} Circle`}
+                  {isArcadeSession ? `Mini-Game Arcade ${state.roomCode}` : `Room ${state.roomCode} Circle`}
                 </h2>
                 <p className="text-xs text-amber-100/75 mt-0.5">
-                  {state.practiceMode
+                  {isArcadeSession
                     ? 'Connected! Waiting for the Arcade Host to pick the next mini-game...'
                     : state.seatingLocked
                       ? 'Seating is locked! Ready to start the party.'
@@ -422,7 +473,7 @@ export function PlayerController({ initialRoomCode, onExit }: PlayerControllerPr
                 </p>
               </div>
 
-              {!state.practiceMode && state.seatOrder.length > 0 && (
+              {!isArcadeSession && state.seatOrder.length > 0 && (
                 <SeatingCircle
                   state={state}
                   phone
@@ -438,7 +489,7 @@ export function PlayerController({ initialRoomCode, onExit }: PlayerControllerPr
                 />
               )}
 
-              {!state.practiceMode && !state.seatingLocked && state.seatOrder.length > 1 && (
+              {!isArcadeSession && !state.seatingLocked && state.seatOrder.length > 1 && (
                 <div className="grid grid-cols-2 gap-2">
                   {state.seatOrder
                     .filter((id) => id !== myPlayerId)
@@ -467,7 +518,7 @@ export function PlayerController({ initialRoomCode, onExit }: PlayerControllerPr
                 </div>
               )}
 
-              {!state.practiceMode && (
+              {!isArcadeSession && (
                 <div className="rounded-xl bg-white/5 border border-white/10 p-3 text-xs text-amber-100/80 flex justify-between">
                   <span>⬅️ Left: <strong>{leftId ? state.players[leftId]?.name : '—'}</strong></span>
                   <span>Right: <strong>{rightId ? state.players[rightId]?.name : '—'}</strong> ➡️</span>
@@ -476,7 +527,7 @@ export function PlayerController({ initialRoomCode, onExit }: PlayerControllerPr
             </div>
 
             {/* VIP ROOM CAPTAIN LOBBY CONTROLS ON PHONE (No TV Clicking Needed!) */}
-            {!state.practiceMode && state.vipPlayerId === myPlayerId && (
+            {!isArcadeSession && state.vipPlayerId === myPlayerId && (
               <div className="glass-card rounded-3xl p-5 border-2 border-amber-400/50 space-y-4">
                 <div className="flex items-center justify-between">
                   <span className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-amber-300">
@@ -569,7 +620,7 @@ export function PlayerController({ initialRoomCode, onExit }: PlayerControllerPr
               </div>
             )}
 
-            {!state.practiceMode && state.vipPlayerId && state.vipPlayerId !== myPlayerId && (
+            {!isArcadeSession && state.vipPlayerId && state.vipPlayerId !== myPlayerId && (
               <div className="rounded-2xl bg-white/5 border border-white/10 p-3.5 text-center text-xs text-amber-100/80">
                 <Crown className="inline h-3.5 w-3.5 text-amber-300 mr-1" />
                 Waiting for Room Captain <strong>{state.players[state.vipPlayerId]?.name}</strong> to start the party from their phone!

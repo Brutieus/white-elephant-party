@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Tv, QrCode, Gamepad2, Bot, Users } from 'lucide-react';
+import { ENABLED_MINI_GAME_IDS } from '../../shared/catalog';
 import { sfx } from '../lib/sound';
 import { FullscreenPrompt } from '../components/FullscreenPrompt';
 
@@ -198,7 +199,7 @@ export function LandingPage({ onHost, onJoin, onArcade }: LandingPageProps) {
                 PLAY MINI GAMES
               </div>
               <div className="text-[10px] font-extrabold uppercase tracking-[0.22em] text-amber-100 mt-0.5">
-                Practice All 19 Games · Solo vs Bots or Friends
+                Practice All {ENABLED_MINI_GAME_IDS.length} Games · Solo vs Bots or Friends
               </div>
             </button>
           </div>

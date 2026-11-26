@@ -267,34 +267,6 @@ export function MiniGameHostView({ state, onForceEnd }: MiniGameHostViewProps) {
         </div>
       )}
 
-      {/* 5. HOLIDAY TRIVIA DISPLAY */}
-      {mg.gameId === 'holiday-trivia' && mg.triviaQuestion && (
-        <div className="rounded-2xl bg-amber-400/10 border border-amber-300/40 p-5 text-center space-y-3">
-          <div className="font-display text-2xl font-extrabold text-white">{mg.triviaQuestion.question}</div>
-          {mg.triviaQuestion.type === 'mc' && mg.triviaQuestion.options && (
-            <div className="grid grid-cols-2 gap-2 max-w-xl mx-auto">
-              {mg.triviaQuestion.options.map((opt, idx) => (
-                <div
-                  key={idx}
-                  className={`rounded-xl border px-3 py-2 text-sm font-bold ${
-                    mg.stage === 'results' && idx === mg.triviaQuestion!.correctIndex
-                      ? 'bg-emerald-500/30 border-emerald-400 text-white'
-                      : 'bg-white/5 border-white/15 text-amber-100'
-                  }`}
-                >
-                  {String.fromCharCode(65 + idx)}. {opt}
-                </div>
-              ))}
-            </div>
-          )}
-          {mg.stage === 'results' && mg.triviaQuestion.type === 'numeric' && (
-            <div className="text-lg font-extrabold text-emerald-300">
-              Exact Answer: {mg.triviaQuestion.correctNumber} {mg.triviaQuestion.unit}
-            </div>
-          )}
-        </div>
-      )}
-
       {/* LIVE LEADERBOARD */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         {sortedParticipants.map((pid, rank) => {

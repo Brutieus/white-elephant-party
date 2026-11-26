@@ -24,7 +24,7 @@ interface GiftStyle {
 }
 
 interface GiftSpec {
-  sizeLabel: 'S' | 'M' | 'L' | 'W';
+  sizeLabel: 'XS' | 'S' | 'M' | 'L' | 'W';
   wRatio: number; // fraction of canvas width
   hRatio: number; // fraction of canvas height
   style: GiftStyle;
@@ -39,12 +39,29 @@ const GIFT_STYLES: GiftStyle[] = [
   { id: 'ivory', bg: '#f4ece1', bgDark: '#d6c8b4', ribbon: '#c92a2a', pattern: 'ivory' },
 ];
 
-const SIZE_PRESETS: Array<{ sizeLabel: GiftSpec['sizeLabel']; wRatio: number; hRatio: number }> = [
-  { sizeLabel: 'L', wRatio: 0.19, hRatio: 0.068 },
-  { sizeLabel: 'M', wRatio: 0.15, hRatio: 0.064 },
-  { sizeLabel: 'S', wRatio: 0.118, hRatio: 0.058 },
-  { sizeLabel: 'W', wRatio: 0.205, hRatio: 0.052 },
+const SIZE_PRESETS: Array<{
+  sizeLabel: GiftSpec['sizeLabel'];
+  wRatio: number;
+  hRatio: number;
+  weight: number;
+}> = [
+  { sizeLabel: 'XS', wRatio: 0.092, hRatio: 0.046, weight: 28 }, // 28% tiny gift
+  { sizeLabel: 'S', wRatio: 0.112, hRatio: 0.05, weight: 37 }, // 37% small gift (65% small/tiny total!)
+  { sizeLabel: 'M', wRatio: 0.142, hRatio: 0.054, weight: 23 }, // 23% medium gift
+  { sizeLabel: 'L', wRatio: 0.175, hRatio: 0.058, weight: 8 }, // 8% large gift
+  { sizeLabel: 'W', wRatio: 0.19, hRatio: 0.046, weight: 4 }, // 4% wide flat gift
 ];
+
+const TOTAL_SIZE_WEIGHT = SIZE_PRESETS.reduce((acc, s) => acc + s.weight, 0);
+
+function pickWeightedSize(rng: () => number) {
+  let roll = rng() * TOTAL_SIZE_WEIGHT;
+  for (const preset of SIZE_PRESETS) {
+    roll -= preset.weight;
+    if (roll <= 0) return preset;
+  }
+  return SIZE_PRESETS[1];
+}
 
 function mulberry32(seed: number) {
   let a = seed >>> 0;
@@ -61,10 +78,9 @@ function generateGiftQueue(seed: number, count = 80): GiftSpec[] {
   const rng = mulberry32(seed || 12345);
   const out: GiftSpec[] = [];
   for (let i = 0; i < count; i++) {
-    // First box is always a sturdy Large/Medium box so players get a fair base
-    const sizeIdx = i === 0 ? 0 : Math.floor(rng() * SIZE_PRESETS.length);
+    // First box starts as Medium, then the NEXT queue heavily favors Small & Extra-Small presents!
+    const sz = i === 0 ? SIZE_PRESETS[2] : pickWeightedSize(rng);
     const styleIdx = (i + Math.floor(rng() * GIFT_STYLES.length)) % GIFT_STYLES.length;
-    const sz = SIZE_PRESETS[sizeIdx];
     out.push({
       sizeLabel: sz.sizeLabel,
       wRatio: sz.wRatio,
@@ -415,10 +431,10 @@ export function PresentStacker({
       }
     });
 
-    // Smooth, gentle overhead crane sweep (~2.65s across the top of the screen, ~5.3s full cycle)
+    // Overhead crane sweep (~1.18s across the top of the screen)
     const centerX = W * 0.5;
     const sweepAmpX = W * 0.31; // Sweeps smoothly from 0.19W to 0.81W across the tabletop!
-    const omegaRadPerSec = 1.18; // Fast enough to challenge timing, slow & gentle enough to be super fun!
+    const omegaRadPerSec = 2.655;
     let craneElapsedSec = 0;
     let clawX = centerX;
     let clawVelPxPerSec = sweepAmpX * omegaRadPerSec;

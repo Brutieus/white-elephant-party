@@ -14,9 +14,9 @@ export type RoundType = 'shuffle' | 'middle' | 'finale';
 
 export type BonusCardId =
   | 'add-player'
+  | 'join-game'
   | 're-roll'
   | 'pick-game'
-  | 'saboteur'
   | 'group-avoid'
   | 'the-peeker';
 
@@ -146,11 +146,16 @@ export interface AnnouncementState {
   historyLog: string[];
 }
 
+export type RPSChoice = 'elf' | 'deer' | 'candy';
+
 export interface RPSRound {
   roundNum: number;
-  choices: Record<string, 'rock' | 'paper' | 'scissors'>;
+  choices: Record<string, RPSChoice>;
   resolved: boolean;
   roundWinners: string[];
+  winningChoice?: RPSChoice | null;
+  losingChoice?: RPSChoice | null;
+  roundDurationMs?: number;
 }
 
 export interface SimonCommand {
@@ -159,6 +164,15 @@ export interface SimonCommand {
   text: string;
   expectedAction: 'tap-blue' | 'tap-red' | 'tap-green' | 'swipe-up' | 'dont-tap';
   issuedAt: number;
+}
+
+export type ReindeerSymbol = 'left' | 'down' | 'up' | 'right' | 'x' | 'circle' | 'triangle';
+
+export interface ReindeerRaceState {
+  targetPresses: number; // 50
+  sequence: ReindeerSymbol[]; // 50-step symbol sequence
+  progress: Record<string, number>; // playerId -> 0..50 completed presses
+  finishTimesMs: Record<string, number>; // playerId -> ms elapsed at 50/50
 }
 
 export interface DefuseState {
@@ -178,6 +192,76 @@ export interface DefuseState {
   claimedGifts: Record<string, string>; // winnerId -> targetPlayerId whose gift they claim
   remainingTargets: string[];
   activeClaimerId: string | null;
+}
+
+export type NaughtyMemoryItem = 'nutcracker' | 'coal' | 'candy';
+export type NaughtyMemoryBoxColor = 'red' | 'green' | 'white' | 'blue';
+export type NaughtyMemoryPhase =
+  | 'closed-intro'
+  | 'memorize'
+  | 'lids-closing'
+  | 'guessing'
+  | 'reveal-placed'
+  | 'reveal-graded'
+  | 'dice-tiebreak';
+
+export interface NaughtyMemoryState {
+  phase: NaughtyMemoryPhase;
+  phaseDurationMs: number;
+  items: NaughtyMemoryItem[]; // 16 items across the 4x4 grid
+  boxColors: NaughtyMemoryBoxColor[]; // 16 wrap colors across the 4x4 grid
+  targetItems: [NaughtyMemoryItem, NaughtyMemoryItem]; // The 2 randomly chosen items for this match
+  placements: Record<string, Record<number, NaughtyMemoryItem>>; // playerId -> { boxIndex: symbol }
+  guessedDone: Record<string, boolean>; // playerId -> tapped Done
+  percentages: Record<string, number>; // playerId -> 0..100%
+  correctCounts: Record<string, number>;
+  wrongCounts: Record<string, number>;
+  tiedPlayerIds: string[];
+  diceRolls: Record<string, [number, number]>; // playerId -> [die1, die2]
+  diceRound: number;
+}
+
+export interface TriviaQuestionItem {
+  question: string;
+  options: [string, string, string, string];
+  correctIndex: number;
+}
+
+export type TriviaPhase = 'question' | 'reveal' | 'dice-tiebreak';
+
+export interface TriviaState {
+  phase: TriviaPhase;
+  phaseDurationMs: number;
+  roundNum: number;
+  totalRounds: number;
+  questions: TriviaQuestionItem[];
+  answers: Record<string, number>; // playerId -> 0..3 (-1 if timed out)
+  lastRoundResults: Record<string, 'right' | 'wrong'>;
+  tiedPlayerIds: string[];
+  diceRolls: Record<string, [number, number]>;
+  diceRound: number;
+}
+
+export type FunniestElfPhase =
+  | 'answering'
+  | 'reading-question'
+  | 'voting-question'
+  | 'tally-question';
+
+export interface FunniestElfState {
+  phase: FunniestElfPhase;
+  phaseDurationMs: number;
+  questions: string[]; // 5 prompts
+  promptIndices: number[]; // indices into MAJORITY_RULES_PROMPTS (0..29) for Santa voice clips
+  playerQuestionOrders: Record<string, number[]>; // playerId -> shuffled [0..4] question order
+  answersByPlayer: Record<string, string[]>; // playerId -> answers indexed by canonical question 0..4
+  answeredCounts: Record<string, number>; // playerId -> how many questions answered so far (0..5)
+  currentVoteQuestionIdx: number; // 0..4
+  currentVoteOrder: string[]; // freshly shuffled anonymous participantIds for current question
+  scoreboardOrder: string[]; // freshly shuffled participantIds so player order isn't predictable
+  currentVotes: Record<string, string>; // voterId -> targetParticipantId
+  lastQuestionVoteCounts: Record<string, number>; // participantId -> votes received on current question
+  previousScores: Record<string, number>; // participantId -> score prior to current question's tally
 }
 
 export interface MiniGameState {
@@ -203,19 +287,15 @@ export interface MiniGameState {
   // Social / Crowd games
   submissions: Record<string, string>; // playerId -> text or dataURL drawing
   votes: Record<string, string>; // voterId -> participantId
+  votingOrder?: string[]; // Shuffled anonymous participantIds -> Drawing 1, Drawing 2, ...
+  votingDurationMs?: number; // Clock-skew-proof voting timer (15000ms)
   // Grinch's Bluff
   bluffRealPlayerId?: string;
   bluffPrompts?: Record<string, string>;
-  // Holiday Trivia
-  triviaQuestion?: {
-    question: string;
-    type: 'mc' | 'numeric';
-    options?: string[];
-    correctIndex?: number;
-    correctNumber?: number;
-    unit?: string;
-  };
-  triviaAnswers?: Record<string, number>;
+  // Christmas Trivia (5-Round Multiple Choice + 2-Dice Tiebreaker)
+  trivia?: TriviaState;
+  // The Funniest Elf (5-Question Comedy Prompts -> 5 Sequential Anonymous Votes @ +100 pts/vote)
+  funniestElf?: FunniestElfState;
   // Unified Start Screen -> 3-2-1 Countdown -> Active Gameplay across all mini-games
   introStage?: 'ready' | 'countdown' | 'active';
   introCountdownStep?: number; // 3 -> 2 -> 1
@@ -242,8 +322,11 @@ export interface MiniGameState {
     commandHistory: number;
     responded: Record<string, boolean>;
   };
-  // Pass the Phone / Defuse
+  // Pass the Phone / Defuse (legacy) & Frost Peaks Reindeer Derby (`pass-defuse`)
   defuse?: DefuseState;
+  reindeerRace?: ReindeerRaceState;
+  // Naughty List Memory (16-box 4x4 lid reveal -> 3s pause -> 2-symbol guessing -> grading -> 2-dice tiebreaker)
+  memory?: NaughtyMemoryState;
   // Final outcome
   winnerId: string | null;
   loserIds: string[];
@@ -251,6 +334,7 @@ export interface MiniGameState {
 
 export interface RewardState {
   mode: '1v1' | 'brawl';
+  gameId?: MiniGameId;
   winnerId: string;
   participantIds: string[];
   resolved: boolean;
@@ -334,7 +418,15 @@ export interface RoomState {
 // Client -> Server WebSocket messages
 export type ClientMessage =
   | { type: 'host-connect' }
-  | { type: 'player-join'; playerId?: string; name: string; avatar: string; clue: string; secretContents?: string }
+  | {
+      type: 'player-join';
+      playerId?: string;
+      name: string;
+      avatar: string;
+      clue: string;
+      secretContents?: string;
+      practiceMode?: boolean;
+    }
   | { type: 'set-total-rounds'; totalRounds: number }
   | { type: 'reorder-seats'; seatOrder: string[] }
   | { type: 'set-left-neighbor'; leftPlayerId: string }
@@ -378,21 +470,31 @@ export type ClientMessage =
   | { type: 'mg-submit'; value: string }
   | { type: 'mg-vote'; targetParticipantId: string }
   | { type: 'mg-quick-draw-tap'; reactionMs?: number }
-  | { type: 'mg-rps-pick'; choice: 'rock' | 'paper' | 'scissors' }
+  | { type: 'mg-rps-pick'; choice: RPSChoice }
   | { type: 'mg-trivia-answer'; value: number }
+  | { type: 'mg-trivia-roll-dice' }
+  | { type: 'mg-elf-answer'; questionIdx: number; answer: string }
+  | { type: 'mg-elf-vote'; targetParticipantId: string }
+  | { type: 'mg-reindeer-press'; count: number }
   | { type: 'mg-simon-action'; action: 'tap-blue' | 'tap-red' | 'tap-green' | 'swipe-up' }
   | { type: 'mg-defuse-cut'; wireIndex: number }
   | { type: 'mg-defuse-pick-target'; targetId: string }
   | { type: 'mg-defuse-roll-dice' }
   | { type: 'mg-defuse-claim'; targetId: string }
+  | {
+      type: 'mg-memory-update';
+      placements: Record<number, NaughtyMemoryItem>;
+      done?: boolean;
+    }
+  | { type: 'mg-memory-roll-dice' }
   | { type: 'mg-force-end' }
   // Winner Rewards
   | { type: 'reward-1v1'; action: 'keep' | 'steal'; targetId?: string }
-  | { type: 'reward-brawl'; action: 'steal' | 'swap'; targetA: string; targetB?: string }
+  | { type: 'reward-brawl'; action: 'steal' | 'swap' | 'keep'; targetA?: string; targetB?: string }
   // Host Demo Controls
   | { type: 'host-trigger-specific'; kind: 'chaos' | '1v1' | 'brawl'; id?: string }
   // Mini-Game Arcade / Practice Mode
-  | { type: 'practice-init'; name: string; avatar: string; botCount: number }
+  | { type: 'practice-init'; playerId?: string; name: string; avatar: string; botCount: number }
   | { type: 'practice-launch'; gameId: MiniGameId; saboteurEffect?: SaboteurEffect | null }
   | { type: 'practice-return-lobby' }
   // Phone-driven Continue consensus, Pause & TV display-only resets

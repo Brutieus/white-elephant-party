@@ -11,17 +11,15 @@ import {
   Users,
   ExternalLink,
   Sparkles,
-  Flame,
 } from 'lucide-react';
 import type {
   ClientMessage,
   MiniGameCategory,
   MiniGameId,
   RoomState,
-  SaboteurEffect,
   ServerMessage,
 } from '../../shared/types';
-import { AVATARS, MINI_GAMES } from '../../shared/catalog';
+import { AVATARS, ENABLED_MINI_GAME_IDS, MINI_GAMES } from '../../shared/catalog';
 import { RoomSocket } from '../lib/socket';
 import { sfx } from '../lib/sound';
 import { santaVoice } from '../lib/santa';
@@ -29,6 +27,18 @@ import { MiniGameController } from '../minigames/MiniGameController';
 import { MiniGameHostView } from '../minigames/MiniGameHostView';
 import { QuickDrawHostOverlay } from '../components/QuickDrawHostOverlay';
 import { StackerHostOverlay } from '../components/StackerHostOverlay';
+import { ElfAssemblyHostOverlay } from '../components/ElfAssemblyHostOverlay';
+import { ShakeOffHostOverlay } from '../components/ShakeOffHostOverlay';
+import { SnowballSniperHostOverlay } from '../components/SnowballSniperHostOverlay';
+import { DrawingHostOverlay } from '../components/DrawingHostOverlay';
+import { CarolMashupHostOverlay } from '../components/CarolMashupHostOverlay';
+import { ChristmasTriviaHostOverlay } from '../components/ChristmasTriviaHostOverlay';
+import { SleighSlalomHostOverlay } from '../components/SleighSlalomHostOverlay';
+import { FunniestElfHostOverlay } from '../components/FunniestElfHostOverlay';
+import { ReindeerRaceHostOverlay } from '../components/ReindeerRaceHostOverlay';
+import { NaughtyMemoryHostOverlay } from '../components/NaughtyMemoryHostOverlay';
+import { PresentTossHostOverlay } from '../components/PresentTossHostOverlay';
+import { RpsHostOverlay } from '../components/RpsHostOverlay';
 import { SeatingCircle } from '../components/SeatingCircle';
 import { AVATAR_3D_LIST, PlayerAvatar } from '../components/PlayerAvatar';
 import { FullscreenPrompt, FullscreenToggleButton } from '../components/FullscreenPrompt';
@@ -39,7 +49,10 @@ interface ArcadePracticePageProps {
   onExit: () => void;
 }
 
-const ALL_GAME_IDS = Object.keys(MINI_GAMES) as MiniGameId[];
+const ALL_GAME_IDS = ENABLED_MINI_GAME_IDS;
+const ARCADE_CAT_COUNT = ALL_GAME_IDS.filter((id) => MINI_GAMES[id].category === 'arcade').length;
+const SOCIAL_CAT_COUNT = ALL_GAME_IDS.filter((id) => MINI_GAMES[id].category === 'social').length;
+const BRAWL_CAT_COUNT = ALL_GAME_IDS.filter((id) => MINI_GAMES[id].category === 'brawl').length;
 
 export function ArcadePracticePage({ roomCode, initialMode, onExit }: ArcadePracticePageProps) {
   const [state, setState] = useState<RoomState | null>(null);
@@ -47,7 +60,6 @@ export function ArcadePracticePage({ roomCode, initialMode, onExit }: ArcadePrac
   const [connected, setConnected] = useState(false);
   const [qrUrl, setQrUrl] = useState('');
   const [filter, setFilter] = useState<'all' | MiniGameCategory>('all');
-  const [saboteurTest, setSaboteurTest] = useState<SaboteurEffect | null>(null);
   const [lastGameId, setLastGameId] = useState<MiniGameId | null>(null);
   const [showInvite, setShowInvite] = useState(initialMode === 'friends');
   const [playerName, setPlayerName] = useState('You');
@@ -55,7 +67,7 @@ export function ArcadePracticePage({ roomCode, initialMode, onExit }: ArcadePrac
   const [entered, setEntered] = useState(initialMode === 'solo');
 
   const socketRef = useRef<RoomSocket | null>(null);
-  const joinUrl = `${window.location.origin}/?mode=join&room=${roomCode}`;
+  const joinUrl = `${window.location.origin}/?mode=join&room=${roomCode}&arcade=1`;
 
   useEffect(() => {
     QRCode.toDataURL(joinUrl, {
@@ -88,16 +100,15 @@ export function ArcadePracticePage({ roomCode, initialMode, onExit }: ArcadePrac
       setConnected,
       () => {
         const saved = sessionStorage.getItem(`wep_arcade_pid_${roomCode}`);
-        if (saved) {
-          sock.send({ type: 'player-join', playerId: saved, name: playerName, avatar: playerAvatar, clue: 'Practice' });
-        } else {
-          sock.send({
-            type: 'practice-init',
-            name: playerName.trim() || 'Player 1',
-            avatar: playerAvatar,
-            botCount: initialMode === 'solo' ? 3 : 2,
-          });
-        }
+        // Always send practice-init (even on reconnect!) so st.practiceMode stays locked true
+        // even if a Worker Durable Object restarts or hot-reloads!
+        sock.send({
+          type: 'practice-init',
+          playerId: saved || undefined,
+          name: playerName.trim() || 'Player 1',
+          avatar: playerAvatar,
+          botCount: initialMode === 'solo' ? 3 : 2,
+        });
       }
     );
     socketRef.current = sock;
@@ -121,7 +132,7 @@ export function ArcadePracticePage({ roomCode, initialMode, onExit }: ArcadePrac
     sfx.jingleChime();
     setLastGameId(gameId);
     setShowInvite(false);
-    send({ type: 'practice-launch', gameId, saboteurEffect: saboteurTest });
+    send({ type: 'practice-launch', gameId });
   };
 
   // Optional quick name picker when entering "Play with Friends"
@@ -142,7 +153,7 @@ export function ArcadePracticePage({ roomCode, initialMode, onExit }: ArcadePrac
                 Mini-Game Arcade Room
               </h1>
               <p className="text-xs text-amber-100/75 mt-1">
-                Play all 19 holiday mini-games with friends or bots — no waiting for party turns!
+                Play all {ALL_GAME_IDS.length} holiday mini-games with friends or bots — no waiting for party turns!
               </p>
             </div>
 
@@ -276,7 +287,7 @@ export function ArcadePracticePage({ roomCode, initialMode, onExit }: ArcadePrac
                 onClick={() => send({ type: 'practice-return-lobby' })}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-3.5 py-1.5 text-xs font-extrabold text-amber-950 shadow"
               >
-                🎮 All 19 Games
+                🎮 All {ALL_GAME_IDS.length} Games
               </button>
             </>
           )}
@@ -376,26 +387,56 @@ export function ArcadePracticePage({ roomCode, initialMode, onExit }: ArcadePrac
           )}
 
           <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch overflow-hidden">
-            {/* Left Column: 9:16 Fitted Playable Phone Viewport (Fits 100% inside 16:9 height with ZERO scroll!) */}
-            <div className="lg:col-span-5 h-full min-h-0 flex flex-col items-center overflow-hidden">
+            {/* Left Column: Playable Phone Viewport (16:9 Landscape for Snowman Sled Run & Reindeer Derby; 9:16 Portrait for other games!) */}
+            <div
+              className={`${
+                state.miniGame?.gameId === 'sleigh-slalom' || state.miniGame?.gameId === 'pass-defuse'
+                  ? 'lg:col-span-6'
+                  : 'lg:col-span-5'
+              } h-full min-h-0 flex flex-col items-center overflow-hidden`}
+            >
               <div className="shrink-0 w-full flex items-center justify-between text-[10px] font-extrabold uppercase tracking-widest text-emerald-300 mb-1 px-1">
-                <span>📱 Your Phone Controller</span>
+                <span>
+                  {state.miniGame?.gameId === 'sleigh-slalom'
+                    ? '📱 Landscape Phone Controller (Arrow Keys / Tilt)'
+                    : state.miniGame?.gameId === 'pass-defuse'
+                      ? '📱 Landscape Phone Controller (Tap Buttons / Keys)'
+                      : '📱 Your Phone Controller'}
+                </span>
                 <span className="text-amber-200/75">{MINI_GAMES[state.miniGame!.gameId].name}</span>
               </div>
               <div className="flex-1 min-h-0 w-full flex items-center justify-center overflow-hidden">
-                <div className="h-full max-h-full aspect-[9/16] max-w-full w-auto flex flex-col overflow-hidden">
+                <div
+                  className={
+                    state.miniGame?.gameId === 'sleigh-slalom' ||
+                    state.miniGame?.gameId === 'pass-defuse'
+                      ? 'w-full max-w-full aspect-[16/9] max-h-full h-auto flex flex-col overflow-hidden'
+                      : 'h-full max-h-full aspect-[9/16] max-w-full w-auto flex flex-col overflow-hidden'
+                  }
+                >
                   <MiniGameController state={state} myPlayerId={myPlayerId} send={send} embedded />
                 </div>
               </div>
             </div>
 
             {/* Right Column: Locked 16:9 Live Host TV Preview */}
-            <div className="hidden lg:flex lg:col-span-7 h-full min-h-0 flex-col overflow-hidden">
+            <div
+              className={`hidden lg:flex ${
+                state.miniGame?.gameId === 'sleigh-slalom' || state.miniGame?.gameId === 'pass-defuse'
+                  ? 'lg:col-span-6'
+                  : 'lg:col-span-7'
+              } h-full min-h-0 flex-col overflow-hidden`}
+            >
               <div className="shrink-0 text-[10px] font-extrabold uppercase tracking-widest text-amber-300 mb-1 px-1">
                 📺 Live Host TV Preview
               </div>
               <div className="flex-1 min-h-0 relative rounded-3xl glass-card flex items-center justify-center overflow-hidden p-3">
-                {state.miniGame?.gameId === 'quick-draw' ? (
+                {state.miniGame?.gameId === 'santa-toss' ? (
+                  <>
+                    <SeatingCircle state={state} compact highlightIds={state.miniGame.participantIds} />
+                    <PresentTossHostOverlay state={state} />
+                  </>
+                ) : state.miniGame?.gameId === 'quick-draw' ? (
                   <>
                     <SeatingCircle state={state} compact highlightIds={state.miniGame.participantIds} />
                     <QuickDrawHostOverlay state={state} />
@@ -404,6 +445,82 @@ export function ArcadePracticePage({ roomCode, initialMode, onExit }: ArcadePrac
                   <>
                     <SeatingCircle state={state} compact highlightIds={state.miniGame.participantIds} />
                     <StackerHostOverlay state={state} />
+                  </>
+                ) : state.miniGame?.gameId === 'elf-assembly' ? (
+                  <>
+                    <SeatingCircle state={state} compact highlightIds={state.miniGame.participantIds} />
+                    <ElfAssemblyHostOverlay state={state} />
+                  </>
+                ) : state.miniGame?.gameId === 'shake-off' ? (
+                  <>
+                    <SeatingCircle state={state} compact highlightIds={state.miniGame.participantIds} />
+                    <ShakeOffHostOverlay state={state} />
+                  </>
+                ) : state.miniGame?.gameId === 'snowball-sniper' ? (
+                  <>
+                    <SeatingCircle state={state} compact highlightIds={state.miniGame.participantIds} />
+                    <SnowballSniperHostOverlay state={state} />
+                  </>
+                ) : state.miniGame?.gameId === 'drawing-challenge' ? (
+                  <>
+                    <SeatingCircle state={state} compact highlightIds={state.miniGame.participantIds} />
+                    <DrawingHostOverlay
+                      state={state}
+                      myPlayerId={myPlayerId}
+                      onVote={(targetId) => {
+                        sfx.pop();
+                        send({ type: 'mg-vote', targetParticipantId: targetId });
+                      }}
+                    />
+                  </>
+                ) : state.miniGame?.gameId === 'carol-mashup' ? (
+                  <>
+                    <SeatingCircle state={state} compact highlightIds={state.miniGame.participantIds} />
+                    <CarolMashupHostOverlay
+                      state={state}
+                      myPlayerId={myPlayerId}
+                      onVote={(targetId) => {
+                        sfx.pop();
+                        send({ type: 'mg-vote', targetParticipantId: targetId });
+                      }}
+                    />
+                  </>
+                ) : state.miniGame?.gameId === 'naughty-memory' ? (
+                  <>
+                    <SeatingCircle state={state} compact highlightIds={state.miniGame.participantIds} />
+                    <NaughtyMemoryHostOverlay state={state} />
+                  </>
+                ) : state.miniGame?.gameId === 'rps' ? (
+                  <>
+                    <SeatingCircle state={state} compact highlightIds={state.miniGame.participantIds} />
+                    <RpsHostOverlay state={state} />
+                  </>
+                ) : state.miniGame?.gameId === 'holiday-trivia' ? (
+                  <>
+                    <SeatingCircle state={state} compact highlightIds={state.miniGame.participantIds} />
+                    <ChristmasTriviaHostOverlay state={state} />
+                  </>
+                ) : state.miniGame?.gameId === 'sleigh-slalom' ? (
+                  <>
+                    <SeatingCircle state={state} compact highlightIds={state.miniGame.participantIds} />
+                    <SleighSlalomHostOverlay state={state} />
+                  </>
+                ) : state.miniGame?.gameId === 'majority-rules' ? (
+                  <>
+                    <SeatingCircle state={state} compact highlightIds={state.miniGame.participantIds} />
+                    <FunniestElfHostOverlay
+                      state={state}
+                      myPlayerId={myPlayerId}
+                      onVote={(targetId) => {
+                        sfx.pop();
+                        send({ type: 'mg-elf-vote', targetParticipantId: targetId });
+                      }}
+                    />
+                  </>
+                ) : state.miniGame?.gameId === 'pass-defuse' ? (
+                  <>
+                    <SeatingCircle state={state} compact highlightIds={state.miniGame.participantIds} />
+                    <ReindeerRaceHostOverlay state={state} />
                   </>
                 ) : (
                   <div className="w-full h-full overflow-y-auto flex items-center justify-center p-2">
@@ -426,10 +543,10 @@ export function ArcadePracticePage({ roomCode, initialMode, onExit }: ArcadePrac
           <div className="shrink-0 flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap gap-1.5">
               {[
-                { id: 'all', label: 'All 19 Games' },
-                { id: 'arcade', label: '⚡ Arcade & Reflex (10)' },
-                { id: 'social', label: '🎭 Social & Crowd (5)' },
-                { id: 'brawl', label: '🏆 Group Brawls (4)' },
+                { id: 'all', label: `All ${ALL_GAME_IDS.length} Games` },
+                { id: 'arcade', label: `⚡ Arcade & Reflex (${ARCADE_CAT_COUNT})` },
+                { id: 'social', label: `🎭 Social & Crowd (${SOCIAL_CAT_COUNT})` },
+                { id: 'brawl', label: `🏆 Group Brawls (${BRAWL_CAT_COUNT})` },
               ].map((tab) => (
                 <button
                   key={tab.id}
@@ -446,24 +563,6 @@ export function ArcadePracticePage({ roomCode, initialMode, onExit }: ArcadePrac
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <div className="inline-flex items-center gap-1.5 rounded-xl bg-white/5 border border-white/15 px-2.5 py-1 text-xs">
-                <Flame className="h-3.5 w-3.5 text-rose-400" />
-                <span className="text-amber-100/80 font-bold">Saboteur:</span>
-                {([null, 'shrink', 'invert', 'wobble'] as Array<SaboteurEffect | null>).map((eff) => (
-                  <button
-                    key={eff || 'off'}
-                    onClick={() => setSaboteurTest(eff)}
-                    className={`rounded-lg px-2 py-0.5 text-[11px] font-extrabold uppercase ${
-                      saboteurTest === eff
-                        ? 'bg-rose-500 text-white'
-                        : 'text-amber-200/70 hover:bg-white/10'
-                    }`}
-                  >
-                    {eff || 'Off'}
-                  </button>
-                ))}
-              </div>
-
               <button
                 onClick={() => {
                   sfx.pop();

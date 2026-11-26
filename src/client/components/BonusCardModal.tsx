@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Sparkles, Zap, AlertTriangle, Check, X } from 'lucide-react';
 import { BONUS_CARDS, BRAWL_GAME_IDS, HEAD_TO_HEAD_IDS, MINI_GAMES } from '../../shared/catalog';
+import { getMaxParticipantsForGame } from '../../shared/logic';
 import type { BonusCardId, MiniGameId, RoomState } from '../../shared/types';
 import { PlayerAvatar } from './PlayerAvatar';
 
@@ -39,10 +40,26 @@ export function GameAnnouncementOverlay({
     !!myCard &&
     myCard.timing === 'announcement' &&
     (!myCard.participantOnly || isParticipant) &&
+    (!myCard.nonParticipantOnly || !isParticipant) &&
     (!ann.pausedByPlayerId || ann.pausedByPlayerId === myPlayerId);
 
   const nonParticipants = state.seatOrder.filter((id) => !ann.participantIds.includes(id));
-  const selectableGames = ann.mode === 'brawl' ? BRAWL_GAME_IDS : HEAD_TO_HEAD_IDS;
+  const maxPlayersForGame = getMaxParticipantsForGame(ann.gameId, state.seatOrder.length);
+  const isMaxPlayersReached = ann.participantIds.length >= maxPlayersForGame;
+  const selectableGames = (ann.mode === 'brawl' ? BRAWL_GAME_IDS : HEAD_TO_HEAD_IDS).filter(
+    (gid) => {
+      if (gid === 'drawing-challenge' && ann.mode === 'brawl' && state.seatOrder.length < 6) {
+        return false;
+      }
+      if (gid === 'pass-defuse' && (ann.participantIds.length < 3 || ann.participantIds.length > 4)) {
+        return false;
+      }
+      if (ann.participantIds.length > getMaxParticipantsForGame(gid, state.seatOrder.length)) {
+        return false;
+      }
+      return true;
+    }
+  );
 
   const handleTapPlay = () => {
     if (!myCard || !onPauseCard) return;
@@ -148,13 +165,26 @@ export function GameAnnouncementOverlay({
         <div className="mt-6">
           <button
             onClick={handleTapPlay}
-            disabled={myCard.id === 'add-player' && nonParticipants.length === 0}
-            className="w-full md:w-auto inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-500 px-6 py-4 text-base font-extrabold text-[#161005] shadow-[0_0_25px_rgba(251,191,36,0.55)] active:scale-95 transition disabled:opacity-40"
+            disabled={
+              (myCard.id === 'add-player' && (nonParticipants.length === 0 || isMaxPlayersReached)) ||
+              (myCard.id === 'join-game' && isMaxPlayersReached)
+            }
+            className="w-full md:w-auto inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-500 px-6 py-4 text-base font-extrabold text-[#161005] shadow-[0_0_25px_rgba(251,191,36,0.55)] active:scale-95 transition disabled:opacity-40 disabled:cursor-not-allowed"
           >
             <span className="text-xl">{myCard.emoji}</span>
             Play Bonus Card: {myCard.name}
           </button>
-          <p className="mt-1.5 text-xs text-amber-200/75">{myCard.shortDesc}</p>
+          {myCard.id === 'add-player' && (isMaxPlayersReached || nonParticipants.length === 0) ? (
+            <p className="mt-1.5 text-xs font-bold text-rose-300">
+              Max players reached ({ann.participantIds.length}/{maxPlayersForGame}) — cannot add another player.
+            </p>
+          ) : myCard.id === 'join-game' && isMaxPlayersReached ? (
+            <p className="mt-1.5 text-xs font-bold text-rose-300">
+              Player limit reached ({ann.participantIds.length}/{maxPlayersForGame}) — cannot join this game.
+            </p>
+          ) : (
+            <p className="mt-1.5 text-xs text-amber-200/75">{myCard.shortDesc}</p>
+          )}
         </div>
       )}
 
@@ -199,6 +229,12 @@ export function GameAnnouncementOverlay({
                     );
                   })}
                 </div>
+              </div>
+            )}
+
+            {myCard.id === 'join-game' && (
+              <div className="mt-3 rounded-xl bg-emerald-500/15 border border-emerald-400/35 px-3.5 py-2.5 text-xs font-bold text-emerald-100">
+                🎟️ Jump straight into <span className="text-amber-200">{meta.name}</span> ({ann.participantIds.length + 1}/{maxPlayersForGame} players)!
               </div>
             )}
 

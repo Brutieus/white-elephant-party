@@ -17,9 +17,9 @@ import { ShakeOff } from './arcade/ShakeOff';
 import { StopTheClock } from './arcade/StopTheClock';
 import { RockPaperScissors } from './arcade/RockPaperScissors';
 // 5 Social
-import { DrawingChallenge } from './social/DrawingChallenge';
+import { DrawingArcadeVoteAndResults, DrawingChallenge } from './social/DrawingChallenge';
 import { NaughtyOrNicePitch } from './social/NaughtyOrNicePitch';
-import { CarolMashup } from './social/CarolMashup';
+import { CarolArcadeVoteAndResults, CarolMashup } from './social/CarolMashup';
 import { GrinchBluff } from './social/GrinchBluff';
 import { HolidayTrivia } from './social/HolidayTrivia';
 // 4 Group Brawls
@@ -66,7 +66,7 @@ export function MiniGameController({ state, myPlayerId, send, embedded = false }
 
     const totalMs =
       mg.stage === 'voting'
-        ? 18000
+        ? mg.votingDurationMs || 15000
         : mg.stage === 'results'
           ? mg.resultsDurationMs || 10000
           : mg.gameDurationMs || meta.durationSec * 1000;
@@ -118,6 +118,19 @@ export function MiniGameController({ state, myPlayerId, send, embedded = false }
     : '';
 
   // Full-screen 3D immersive mini-games handle their own 7s-Lock -> Ready -> Countdown -> Active -> Results UI!
+  if (activeGameId === 'santa-toss' && isParticipant) {
+    return (
+      <SantaToss
+        state={state}
+        mg={mg}
+        myPlayerId={myPlayerId}
+        send={send}
+        saboteurClass={saboteurClass}
+        embedded={embedded}
+      />
+    );
+  }
+
   if (activeGameId === 'quick-draw' && isParticipant) {
     return (
       <QuickDraw
@@ -144,28 +157,246 @@ export function MiniGameController({ state, myPlayerId, send, embedded = false }
     );
   }
 
+  if (activeGameId === 'elf-assembly' && isParticipant) {
+    return (
+      <ElfAssemblyLine
+        state={state}
+        mg={mg}
+        myPlayerId={myPlayerId}
+        send={send}
+        saboteurClass={saboteurClass}
+        embedded={embedded}
+      />
+    );
+  }
+
+  if (activeGameId === 'shake-off' && isParticipant) {
+    return (
+      <ShakeOff
+        state={state}
+        mg={mg}
+        myPlayerId={myPlayerId}
+        send={send}
+        saboteurClass={saboteurClass}
+        embedded={embedded}
+      />
+    );
+  }
+
+  if (activeGameId === 'snowball-sniper' && isParticipant) {
+    return (
+      <SnowballSniper
+        state={state}
+        mg={mg}
+        myPlayerId={myPlayerId}
+        send={send}
+        saboteurClass={saboteurClass}
+        embedded={embedded}
+      />
+    );
+  }
+
+  if (activeGameId === 'naughty-memory' && isParticipant) {
+    return (
+      <NaughtyListMemory
+        state={state}
+        mg={mg}
+        myPlayerId={myPlayerId}
+        send={send}
+        saboteurClass={saboteurClass}
+        embedded={embedded}
+      />
+    );
+  }
+
+  if (activeGameId === 'rps' && isParticipant) {
+    return (
+      <RockPaperScissors
+        state={state}
+        mg={mg}
+        myPlayerId={myPlayerId}
+        send={send}
+        saboteurClass={saboteurClass}
+        embedded={embedded}
+      />
+    );
+  }
+
+  if (activeGameId === 'holiday-trivia' && isParticipant) {
+    return (
+      <HolidayTrivia
+        state={state}
+        mg={mg}
+        myPlayerId={myPlayerId}
+        send={send}
+        saboteurClass={saboteurClass}
+        embedded={embedded}
+      />
+    );
+  }
+
+  if (activeGameId === 'sleigh-slalom' && isParticipant) {
+    return (
+      <SleighRideSlalom
+        state={state}
+        mg={mg}
+        myPlayerId={myPlayerId}
+        send={send}
+        saboteurClass={saboteurClass}
+        embedded={embedded}
+      />
+    );
+  }
+
+  if (activeGameId === 'pass-defuse' && isParticipant) {
+    return (
+      <PassThePhoneDefuse
+        state={state}
+        mg={mg}
+        myPlayerId={myPlayerId}
+        send={send}
+        saboteurClass={saboteurClass}
+        embedded={embedded}
+      />
+    );
+  }
+
+  // The Funniest Elf: 5-question comedy answering for participants + 5-round anonymous voting (+100 pts/vote) for EVERYONE!
+  if (activeGameId === 'majority-rules') {
+    return (
+      <MajorityRules
+        state={state}
+        mg={mg}
+        myPlayerId={myPlayerId}
+        send={send}
+        saboteurClass={saboteurClass}
+        embedded={embedded}
+      />
+    );
+  }
+
+  // Christmas Draw It: Full-screen candy-cane whiteboard while drawing; drops into anonymous voting on 'voting'!
+  if (
+    activeGameId === 'drawing-challenge' &&
+    isParticipant &&
+    (!mg || (mg.stage !== 'voting' && mg.stage !== 'results'))
+  ) {
+    return (
+      <DrawingChallenge
+        state={state}
+        mg={mg}
+        myPlayerId={myPlayerId}
+        send={send}
+        saboteurClass={saboteurClass}
+        embedded={embedded}
+      />
+    );
+  }
+
+  // Christmas Draw It (Arcade Version): Show ALL drawings directly on every player's phone/screen to pick a favorite
+  // (besides theirs), then reveal who got the most votes once everyone has voted!
+  if (
+    mg &&
+    mg.gameId === 'drawing-challenge' &&
+    state.practiceMode &&
+    (mg.stage === 'voting' || mg.stage === 'results')
+  ) {
+    return (
+      <DrawingArcadeVoteAndResults
+        state={state}
+        mg={mg}
+        myPlayerId={myPlayerId}
+        send={send}
+        embedded={embedded}
+      />
+    );
+  }
+
+  // Christmas Carol Mashup: Full-screen 3D snowman & wooden lyric board while writing; drops into anonymous voting on 'voting'!
+  if (
+    activeGameId === 'carol-mashup' &&
+    isParticipant &&
+    (!mg || (mg.stage !== 'voting' && mg.stage !== 'results'))
+  ) {
+    return (
+      <CarolMashup
+        state={state}
+        mg={mg}
+        myPlayerId={myPlayerId}
+        send={send}
+        saboteurClass={saboteurClass}
+        embedded={embedded}
+      />
+    );
+  }
+
+  if (
+    mg &&
+    mg.gameId === 'carol-mashup' &&
+    state.practiceMode &&
+    (mg.stage === 'voting' || mg.stage === 'results')
+  ) {
+    return (
+      <CarolArcadeVoteAndResults
+        state={state}
+        mg={mg}
+        myPlayerId={myPlayerId}
+        send={send}
+        embedded={embedded}
+      />
+    );
+  }
+
   // CROWD VOTING UI (for everyone in the room during social voting stage!)
   if (mg && mg.stage === 'voting') {
     const myVote = mg.votes[myPlayerId];
+    const isAnonymousDrawing = mg.gameId === 'drawing-challenge';
+    const isAnonymousCarol = mg.gameId === 'carol-mashup';
+    const isAnonymousVote = isAnonymousDrawing || isAnonymousCarol;
+    const voteOrder = isAnonymousVote ? mg.votingOrder || mg.participantIds : mg.participantIds;
+    const votedIndex = myVote ? voteOrder.indexOf(myVote) : -1;
+
     return (
       <div className={`glass-card rounded-3xl p-5 space-y-4 text-center ${embedded ? 'h-full overflow-y-auto' : ''}`}>
         <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/20 px-3 py-1 text-xs font-extrabold uppercase text-emerald-300">
-          <Vote className="h-3.5 w-3.5" /> Crowd Vote ({secsLeft}s)
+          <Vote className="h-3.5 w-3.5" />{' '}
+          {isAnonymousDrawing
+            ? `Anonymous Art Vote (${secsLeft}s)`
+            : isAnonymousCarol
+              ? `Anonymous Lyric Vote (${secsLeft}s)`
+              : `Crowd Vote (${secsLeft}s)`}
         </div>
         <h2 className="font-display text-2xl font-extrabold text-white">
-          {mg.gameId === 'grinch-bluff' ? 'Who Is Telling the Truth?' : 'Vote for the Winner!'}
+          {isAnonymousDrawing
+            ? 'Which Masterpiece Wins?'
+            : isAnonymousCarol
+              ? 'Which Holiday Lyric Wins?'
+              : mg.gameId === 'grinch-bluff'
+                ? 'Who Is Telling the Truth?'
+                : 'Vote for the Winner!'}
         </h2>
-        <p className="text-xs text-amber-100/75">Check the entries on the Host TV and cast your vote!</p>
+        <p className="text-xs text-amber-100/80">
+          {isAnonymousDrawing
+            ? `Look at the Host TV for "${mg.prompt}" and pick your favorite drawing!`
+            : isAnonymousCarol
+              ? `Look at the Host TV for ${mg.prompt} and pick your favorite lyric!`
+              : 'Check the entries on the Host TV and cast your vote!'}
+        </p>
 
         {myVote ? (
           <div className="rounded-2xl bg-emerald-500/20 border border-emerald-400 p-4 font-bold text-emerald-100 flex items-center justify-center gap-2">
-            <CheckCircle2 className="h-5 w-5" /> Voted for {state.players[myVote]?.name}!
+            <CheckCircle2 className="h-5 w-5" />
+            {isAnonymousDrawing
+              ? `Voted for Drawing ${votedIndex >= 0 ? votedIndex + 1 : ''}!`
+              : isAnonymousCarol
+                ? `Voted for Lyric ${votedIndex >= 0 ? votedIndex + 1 : ''}!`
+                : `Voted for ${state.players[myVote]?.name}!`}
           </div>
         ) : (
           <div className="space-y-2.5">
-            {mg.participantIds.map((pid) => {
+            {voteOrder.map((pid, idx) => {
               const p = state.players[pid];
-              const cantSelfVote = pid === myPlayerId && mg.participantIds.length > 1;
+              const cantSelfVote = pid === myPlayerId && voteOrder.length > 1;
               return (
                 <button
                   key={pid}
@@ -174,12 +405,16 @@ export function MiniGameController({ state, myPlayerId, send, embedded = false }
                     sfx.pop();
                     send({ type: 'mg-vote', targetParticipantId: pid });
                   }}
-                  className="w-full flex items-center justify-between rounded-2xl border border-amber-300/40 bg-amber-400/15 hover:bg-amber-400/30 px-4 py-3.5 font-extrabold text-white disabled:opacity-40"
+                  className="w-full flex items-center justify-between rounded-2xl border border-amber-300/45 bg-amber-400/15 hover:bg-amber-400/30 px-4 py-3.5 font-extrabold text-white disabled:opacity-40"
                 >
                   <span>
-                    {p.avatar} {p.name} {pid === myPlayerId ? '(You)' : ''}
+                    {isAnonymousDrawing
+                      ? `🎨 Drawing ${idx + 1}${pid === myPlayerId ? ' (Your Drawing)' : ''}`
+                      : isAnonymousCarol
+                        ? `🎶 Lyric ${idx + 1}${pid === myPlayerId ? ' (Your Lyric)' : ''}`
+                        : `${p?.name || 'Player'}${pid === myPlayerId ? ' (You)' : ''}`}
                   </span>
-                  <span className="text-xs text-amber-200">Vote →</span>
+                  <span className="text-xs text-amber-200">{cantSelfVote ? 'Cannot Self-Vote' : 'Vote →'}</span>
                 </button>
               );
             })}
@@ -276,25 +511,13 @@ export function MiniGameController({ state, myPlayerId, send, embedded = false }
       )}
 
       {/* Route to the exact mini-game */}
-      {mg.gameId === 'santa-toss' && <SantaToss onScore={reportScore} />}
-      {mg.gameId === 'snowball-sniper' && <SnowballSniper onScore={reportScore} />}
-      {mg.gameId === 'elf-assembly' && <ElfAssemblyLine onScore={reportScore} />}
       {mg.gameId === 'unwrap-layers' && <UnwrapTheLayers onScore={reportScore} />}
-      {mg.gameId === 'naughty-memory' && <NaughtyListMemory seed={mg.seed} onScore={reportScore} />}
-      {mg.gameId === 'shake-off' && <ShakeOff onScore={reportScore} />}
       {mg.gameId === 'stop-clock' && <StopTheClock onScore={reportScore} />}
-      {mg.gameId === 'rps' && <RockPaperScissors state={state} myPlayerId={myPlayerId} send={send} />}
 
-      {mg.gameId === 'drawing-challenge' && <DrawingChallenge mg={mg} myPlayerId={myPlayerId} send={send} />}
       {mg.gameId === 'naughty-pitch' && <NaughtyOrNicePitch mg={mg} myPlayerId={myPlayerId} send={send} />}
-      {mg.gameId === 'carol-mashup' && <CarolMashup mg={mg} myPlayerId={myPlayerId} send={send} />}
       {mg.gameId === 'grinch-bluff' && <GrinchBluff mg={mg} myPlayerId={myPlayerId} send={send} />}
-      {mg.gameId === 'holiday-trivia' && <HolidayTrivia mg={mg} myPlayerId={myPlayerId} send={send} />}
 
-      {mg.gameId === 'sleigh-slalom' && <SleighRideSlalom onScore={reportScore} />}
       {mg.gameId === 'phone-simon' && <PhoneSimonSays mg={mg} myPlayerId={myPlayerId} send={send} />}
-      {mg.gameId === 'majority-rules' && <MajorityRules mg={mg} myPlayerId={myPlayerId} send={send} />}
-      {mg.gameId === 'pass-defuse' && <PassThePhoneDefuse state={state} myPlayerId={myPlayerId} send={send} />}
     </div>
   );
 }

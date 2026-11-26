@@ -25,7 +25,9 @@ import {
   buildPeekWavePlan,
   computeConveyorPassMap,
   computeCrossFirePairs,
+  getDrawingPlayerLimits,
   getFirstGameRound,
+  getMaxParticipantsForGame,
   getNeighbors,
   getRoundType,
   isPlayerLocked,
@@ -40,13 +42,21 @@ import type {
   ChaosEventId,
   ClientMessage,
   DefuseState,
+  FunniestElfState,
   MiniGameId,
   MiniGameState,
+  NaughtyMemoryBoxColor,
+  NaughtyMemoryItem,
+  NaughtyMemoryState,
   PeekReveal,
+  RPSChoice,
+  ReindeerRaceState,
+  ReindeerSymbol,
   RoomState,
   SaboteurEffect,
   ServerMessage,
   SimonCommand,
+  TriviaState,
 } from '../shared/types';
 
 interface ClientConn {
@@ -72,6 +82,8 @@ export class GameRoom extends DurableObject {
   private onContinueCallback: (() => void) | null = null;
   private usedChaosInRound = new Set<ChaosEventId>();
   private lastChaosId: ChaosEventId | null = null;
+  private miniGamePlayCounts: Record<string, number> = {};
+  private lastMiniGameId: MiniGameId | null = null;
   private speechCounter = 1;
   private swapAnimCounter = 1;
   private gateCounter = 1;
@@ -120,7 +132,13 @@ export class GameRoom extends DurableObject {
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
     const roomCode = (url.searchParams.get('roomCode') || '0000').toUpperCase();
-    this.ensureState(roomCode);
+    const st = this.ensureState(roomCode);
+    if (st.practiceMode === undefined) {
+      const storedPractice = await this.ctx.storage.get<boolean>('practiceMode');
+      if (storedPractice) {
+        st.practiceMode = true;
+      }
+    }
 
     const upgrade = request.headers.get('Upgrade');
     if (upgrade !== 'websocket') {
@@ -415,6 +433,10 @@ export class GameRoom extends DurableObject {
       }
 
       case 'player-join': {
+        if (msg.practiceMode) {
+          st.practiceMode = true;
+          this.ctx.storage.put('practiceMode', true).catch(() => {});
+        }
         // Reconnect existing player
         if (msg.playerId && st.players[msg.playerId]) {
           conn.role = 'player';
@@ -485,12 +507,16 @@ export class GameRoom extends DurableObject {
         conn.role = 'player';
         conn.playerId = playerId;
 
-        this.logEvent(`🎁 Player ${playerNumber} (${cleanName}) joined the circle with a wrapped gift!`);
-        this.saySanta(
-          `Player ${playerNumber} (${cleanName}) just pulled up a chair to the gift circle!`,
-          'jolly',
-          [playerClipId(playerNumber), 'player-joined']
-        );
+        if (st.practiceMode) {
+          this.logEvent(`🎮 Player ${playerNumber} (${cleanName}) joined the Mini-Game Arcade!`);
+        } else {
+          this.logEvent(`🎁 Player ${playerNumber} (${cleanName}) joined the circle with a wrapped gift!`);
+          this.saySanta(
+            `Player ${playerNumber} (${cleanName}) just pulled up a chair to the gift circle!`,
+            'jolly',
+            [playerClipId(playerNumber), 'player-joined']
+          );
+        }
         this.sendTo(conn.ws, { type: 'joined', playerId, state: st });
         this.broadcastState();
         return;
@@ -517,8 +543,12 @@ export class GameRoom extends DurableObject {
 
       case 'practice-init': {
         st.practiceMode = true;
+        this.ctx.storage.put('practiceMode', true).catch(() => {});
         conn.role = 'player';
-        if (!conn.playerId || !st.players[conn.playerId]) {
+        if (msg.playerId && st.players[msg.playerId]) {
+          conn.playerId = msg.playerId;
+          st.players[msg.playerId].connected = true;
+        } else if (!conn.playerId || !st.players[conn.playerId]) {
           const cleanName = msg.name.trim().slice(0, 18) || 'Player 1';
           const playerId = `p_${Math.random().toString(36).slice(2, 9)}`;
           const idx = st.seatOrder.length;
@@ -562,7 +592,7 @@ export class GameRoom extends DurableObject {
           this.spawnBot();
         }
         this.saySanta(
-          'Welcome to the Holiday Mini-Game Arcade! Pick any of the 19 games to practice solo or challenge friends!',
+          'Welcome to the Holiday Mini-Game Arcade! Pick any game to practice solo or challenge friends!',
           'jolly',
           ['arcade-welcome']
         );
@@ -572,19 +602,44 @@ export class GameRoom extends DurableObject {
       }
 
       case 'practice-launch': {
-        if (!MINI_GAMES[msg.gameId]) return;
+        if (!MINI_GAMES[msg.gameId] || MINI_GAMES[msg.gameId].hidden) return;
         st.practiceMode = true;
+        this.ctx.storage.put('practiceMode', true).catch(() => {});
         this.clearTimers();
         const meta = MINI_GAMES[msg.gameId];
-        const isBrawl = meta.category === 'brawl';
-        const needed = isBrawl ? (msg.gameId === 'pass-defuse' ? 3 : Math.min(4, Math.max(3, st.seatOrder.length))) : Math.min(4, Math.max(2, st.seatOrder.length));
+        const isFullRoomShake = msg.gameId === 'shake-off' && st.seatOrder.length >= 3;
+        const isDrawGame = msg.gameId === 'drawing-challenge';
+        const drawLimits = getDrawingPlayerLimits(Math.max(2, st.seatOrder.length));
+        const drawTargetCount =
+          drawLimits.min === drawLimits.max
+            ? drawLimits.max
+            : Math.random() > 0.5
+              ? drawLimits.max
+              : drawLimits.min;
+        const isBrawl =
+          meta.category === 'brawl' || isFullRoomShake || (isDrawGame && drawTargetCount >= 3);
+        const needed = isFullRoomShake
+          ? st.seatOrder.length
+          : isDrawGame
+            ? drawTargetCount
+            : isBrawl
+              ? Math.min(4, Math.max(3, st.seatOrder.length))
+              : Math.min(4, Math.max(2, st.seatOrder.length));
         while (st.seatOrder.length < needed) {
           this.spawnBot();
         }
         // Prioritize all connected human players first, then bots to fill required slots
         const humans = st.seatOrder.filter((id) => !st.players[id].isBot && st.players[id].connected);
         const bots = st.seatOrder.filter((id) => st.players[id].isBot);
-        const maxPlayers = msg.gameId === 'pass-defuse' ? 3 : isBrawl ? 4 : Math.max(2, Math.min(4, humans.length || 2));
+        const maxPlayers = isFullRoomShake
+          ? st.seatOrder.length
+          : isDrawGame
+            ? drawTargetCount
+            : msg.gameId === 'naughty-memory' || msg.gameId === 'rps'
+              ? 2
+              : isBrawl
+                ? 4
+                : Math.max(2, Math.min(4, humans.length || 2));
         const ordered = [...humans, ...bots];
         const participants = ordered.slice(0, maxPlayers);
         if (participants.length < 2 && ordered.length >= 2) {
@@ -661,6 +716,7 @@ export class GameRoom extends DurableObject {
       }
 
       case 'start-game': {
+        if (st.practiceMode) return;
         if (st.seatOrder.length < 2) {
           this.sendTo(conn.ws, { type: 'error', message: 'Add at least 2 players (or Demo Bots) to start!' });
           return;
@@ -715,7 +771,7 @@ export class GameRoom extends DurableObject {
           const target = unlocked[0] || st.seatOrder.find((id) => id !== actor) || actor;
           this.startAnnouncement('1v1', actor, [actor, target], (msg.id as MiniGameId) || undefined);
         } else if (msg.kind === 'brawl') {
-          const count = st.seatOrder.length >= 4 && msg.id !== 'pass-defuse' ? (Math.random() > 0.5 ? 4 : 3) : Math.min(3, st.seatOrder.length);
+          const count = st.seatOrder.length >= 4 ? (Math.random() > 0.5 ? 4 : 3) : Math.min(3, st.seatOrder.length);
           const participants = selectBrawlParticipants(st, count);
           this.startAnnouncement('brawl', participants[0], participants, (msg.id as MiniGameId) || undefined);
         }
@@ -980,7 +1036,15 @@ export class GameRoom extends DurableObject {
         const player = st.players[conn.playerId];
         if (!player || player.bonusCard !== msg.cardId || player.bonusCardUsed) return;
         if (st.phase === 'game-announce' && st.announcement) {
-          if (msg.cardId === 'add-player' && !st.announcement.participantIds.includes(player.id)) return;
+          if (msg.cardId === 'add-player') {
+            if (!st.announcement.participantIds.includes(player.id)) return;
+            const maxAllowed = getMaxParticipantsForGame(st.announcement.gameId, st.seatOrder.length);
+            if (st.announcement.participantIds.length >= maxAllowed) return;
+          } else if (msg.cardId === 'join-game') {
+            if (st.announcement.participantIds.includes(player.id)) return;
+            const maxAllowed = getMaxParticipantsForGame(st.announcement.gameId, st.seatOrder.length);
+            if (st.announcement.participantIds.length >= maxAllowed) return;
+          }
           st.announcement.pausedByPlayerId = player.id;
           st.announcement.pausedCardId = msg.cardId;
           // Extend slightly so players aren't cut off mid-tap
@@ -1071,9 +1135,11 @@ export class GameRoom extends DurableObject {
         const mg = st.miniGame;
         if (mg.stage !== 'voting') return;
         if (!mg.participantIds.includes(msg.targetParticipantId)) return;
+        if (msg.targetParticipantId === conn.playerId && mg.participantIds.length > 1) return;
         mg.votes[conn.playerId] = msg.targetParticipantId;
         const humanVoters = st.seatOrder.filter((id) => !st.players[id].isBot && st.players[id].connected);
         if (humanVoters.length > 0 && humanVoters.every((id) => mg.votes[id])) {
+          this.castBotVotesIfNeeded(mg);
           this.resolveMiniGame();
         } else {
           this.broadcastState();
@@ -1137,25 +1203,145 @@ export class GameRoom extends DurableObject {
       case 'mg-rps-pick': {
         if (!conn.playerId || st.phase !== 'minigame' || !st.miniGame?.rps) return;
         const mg = st.miniGame;
+        if (mg.stage !== 'playing' || mg.introStage !== 'active') return;
         if (!mg.participantIds.includes(conn.playerId)) return;
         const rps = mg.rps!;
-        if (rps.currentRound.resolved) return;
+        if (rps.currentRound.resolved || rps.currentRound.choices[conn.playerId]) return;
         rps.currentRound.choices[conn.playerId] = msg.choice;
+        mg.statusText[conn.playerId] = 'Locked In! ✓';
         this.checkRPSRound();
         this.broadcastState();
         return;
       }
 
       case 'mg-trivia-answer': {
-        if (!conn.playerId || st.phase !== 'minigame' || !st.miniGame) return;
+        if (!conn.playerId || st.phase !== 'minigame' || !st.miniGame?.trivia) return;
         const mg = st.miniGame;
+        const triv = mg.trivia!;
+        if (mg.stage !== 'playing' || mg.introStage !== 'active' || triv.phase !== 'question') return;
         if (!mg.participantIds.includes(conn.playerId)) return;
-        mg.triviaAnswers = { ...(mg.triviaAnswers || {}), [conn.playerId]: msg.value };
-        mg.finished[conn.playerId] = true;
-        if (mg.participantIds.every((id) => mg.finished[id])) {
-          this.resolveMiniGame();
+        if (triv.answers[conn.playerId] !== undefined) return;
+        const choiceIdx = Math.max(0, Math.min(3, Math.floor(msg.value)));
+        triv.answers[conn.playerId] = choiceIdx;
+        mg.statusText[conn.playerId] = 'Locked In! ✓';
+        if (mg.participantIds.every((id) => triv.answers[id] !== undefined)) {
+          this.gradeTriviaRound();
           return;
         }
+        this.broadcastState();
+        return;
+      }
+
+      case 'mg-trivia-roll-dice': {
+        if (!conn.playerId || st.phase !== 'minigame' || !st.miniGame?.trivia) return;
+        const mg = st.miniGame;
+        const triv = mg.trivia!;
+        if (triv.phase !== 'dice-tiebreak') return;
+        if (!triv.tiedPlayerIds.includes(conn.playerId) || triv.diceRolls[conn.playerId]) return;
+        triv.diceRolls[conn.playerId] = [
+          1 + Math.floor(Math.random() * 6),
+          1 + Math.floor(Math.random() * 6),
+        ];
+        this.checkTriviaDiceRolls();
+        this.broadcastState();
+        return;
+      }
+
+      case 'mg-elf-answer': {
+        if (!conn.playerId || st.phase !== 'minigame' || !st.miniGame?.funniestElf) return;
+        const mg = st.miniGame;
+        const elf = mg.funniestElf!;
+        if (mg.stage !== 'playing' || mg.introStage !== 'active' || elf.phase !== 'answering') return;
+        if (!mg.participantIds.includes(conn.playerId)) return;
+
+        const totalQ = elf.questions.length;
+        const doneCount = elf.answeredCounts[conn.playerId] || 0;
+        if (doneCount >= totalQ) return;
+
+        const personalOrder = elf.playerQuestionOrders[conn.playerId] || [0, 1, 2, 3, 4];
+        const expectedCanonicalQIdx = personalOrder[doneCount] ?? doneCount;
+        // Guard against duplicate rapid-tap on the same question
+        if (msg.questionIdx !== expectedCanonicalQIdx) return;
+
+        const cleaned =
+          (msg.answer || '').trim().slice(0, 80) || 'Caught sneaking into the eggnog!';
+        const playerAnswers = [...(elf.answersByPlayer[conn.playerId] || Array(totalQ).fill(''))];
+        playerAnswers[expectedCanonicalQIdx] = cleaned;
+        elf.answersByPlayer[conn.playerId] = playerAnswers;
+
+        const nextDone = doneCount + 1;
+        elf.answeredCounts[conn.playerId] = nextDone;
+        mg.statusText[conn.playerId] =
+          nextDone >= totalQ ? 'All 5 Done! ✓' : `Answered ${nextDone}/${totalQ}`;
+        if (nextDone >= totalQ) {
+          mg.finished[conn.playerId] = true;
+        }
+        if (mg.participantIds.every((id) => (elf.answeredCounts[id] || 0) >= totalQ)) {
+          this.beginFunniestElfQuestionReadout(mg, 0);
+          return;
+        }
+        this.broadcastState();
+        return;
+      }
+
+      case 'mg-elf-vote': {
+        if (!conn.playerId || st.phase !== 'minigame' || !st.miniGame?.funniestElf) return;
+        const mg = st.miniGame;
+        const elf = mg.funniestElf!;
+        if (mg.stage !== 'playing' || mg.introStage !== 'active' || elf.phase !== 'voting-question') {
+          return;
+        }
+        if (!st.seatOrder.includes(conn.playerId)) return;
+        if (elf.currentVotes[conn.playerId]) return;
+        if (!mg.participantIds.includes(msg.targetParticipantId)) return;
+        if (msg.targetParticipantId === conn.playerId && mg.participantIds.length > 1) return;
+
+        elf.currentVotes[conn.playerId] = msg.targetParticipantId;
+        const humanVoters = st.seatOrder.filter(
+          (id) => st.players[id] && !st.players[id].isBot && st.players[id].connected
+        );
+        if (humanVoters.length > 0 && humanVoters.every((id) => Boolean(elf.currentVotes[id]))) {
+          this.castFunniestElfBotVotes(mg);
+          this.tallyFunniestElfQuestion(mg);
+          return;
+        }
+        this.broadcastState();
+        return;
+      }
+
+      case 'mg-reindeer-press': {
+        if (!conn.playerId || st.phase !== 'minigame' || !st.miniGame?.reindeerRace) return;
+        const mg = st.miniGame;
+        const race = mg.reindeerRace!;
+        if (mg.stage !== 'playing' || mg.introStage !== 'active') return;
+        if (!mg.participantIds.includes(conn.playerId)) return;
+        // Lock inputs once any racer has already triggered the finish-line run-out!
+        if (Object.values(mg.finished).some(Boolean)) return;
+
+        const prev = race.progress[conn.playerId] || 0;
+        const clamped = Math.max(prev, Math.min(race.targetPresses, Math.floor(msg.count)));
+        if (clamped <= prev) return;
+
+        race.progress[conn.playerId] = clamped;
+        mg.scores[conn.playerId] = clamped;
+        mg.statusText[conn.playerId] = 'Racing…';
+
+        if (clamped >= race.targetPresses) {
+          mg.finished[conn.playerId] = true;
+          race.finishTimesMs[conn.playerId] = Math.max(1000, Date.now() - mg.startedAt);
+          mg.statusText[conn.playerId] = '🏁 Finished 1st!';
+          this.broadcastState();
+          // 5.4s cinematic finish: 0.45s UI fade-out -> smooth slow-motion finish-line crossing + 3D "WINNER!" reveal!
+          const firstWinnerId = conn.playerId;
+          this.quickDrawTimers.push(
+            setTimeout(() => {
+              if (st.phase !== 'minigame' || st.miniGame !== mg || mg.stage === 'results') return;
+              this.resolveMiniGame(firstWinnerId);
+            }, 5400)
+          );
+          return;
+        }
+
         this.broadcastState();
         return;
       }
@@ -1236,9 +1422,78 @@ export class GameRoom extends DurableObject {
         return;
       }
 
+      case 'mg-memory-update': {
+        if (!conn.playerId || st.phase !== 'minigame' || !st.miniGame?.memory) return;
+        const mg = st.miniGame;
+        const mem = mg.memory!;
+        if (mem.phase !== 'guessing' || !mg.participantIds.includes(conn.playerId)) return;
+        if (mem.guessedDone[conn.playerId]) return;
+
+        const clean: Record<number, NaughtyMemoryItem> = {};
+        if (msg.placements && typeof msg.placements === 'object') {
+          for (const [k, v] of Object.entries(msg.placements)) {
+            const idx = Number(k);
+            if (
+              Number.isInteger(idx) &&
+              idx >= 0 &&
+              idx < 16 &&
+              (v === 'nutcracker' || v === 'coal' || v === 'candy')
+            ) {
+              clean[idx] = v;
+            }
+          }
+        }
+        mem.placements[conn.playerId] = clean;
+        const placedCount = Object.keys(clean).length;
+
+        if (msg.done) {
+          mem.guessedDone[conn.playerId] = true;
+          mg.statusText[conn.playerId] = `Locked In! ✓ (${placedCount})`;
+          if (mg.participantIds.every((id) => mem.guessedDone[id])) {
+            this.enterNaughtyMemoryReveal();
+            return;
+          }
+        } else {
+          mg.statusText[conn.playerId] = `${placedCount} placed…`;
+        }
+        this.broadcastState();
+        return;
+      }
+
+      case 'mg-memory-roll-dice': {
+        if (!conn.playerId || st.phase !== 'minigame' || !st.miniGame?.memory) return;
+        const mg = st.miniGame;
+        const mem = mg.memory!;
+        if (mem.phase !== 'dice-tiebreak') return;
+        if (!mem.tiedPlayerIds.includes(conn.playerId) || mem.diceRolls[conn.playerId]) return;
+        mem.diceRolls[conn.playerId] = [
+          1 + Math.floor(Math.random() * 6),
+          1 + Math.floor(Math.random() * 6),
+        ];
+        this.checkNaughtyMemoryDiceRolls();
+        this.broadcastState();
+        return;
+      }
+
       case 'mg-force-end': {
         if (st.phase !== 'minigame' || !st.miniGame) return;
-        if (st.miniGame.stage === 'playing' && ['drawing-challenge', 'naughty-pitch', 'carol-mashup', 'grinch-bluff', 'majority-rules'].includes(st.miniGame.gameId)) {
+        if (st.miniGame.gameId === 'majority-rules' && st.miniGame.funniestElf) {
+          if (st.miniGame.funniestElf.phase === 'answering') {
+            this.beginFunniestElfQuestionReadout(st.miniGame, 0);
+          } else if (st.miniGame.funniestElf.phase === 'reading-question') {
+            this.openFunniestElfVotingWindow(
+              st.miniGame,
+              st.miniGame.funniestElf.currentVoteQuestionIdx
+            );
+          } else if (st.miniGame.funniestElf.phase === 'voting-question') {
+            this.castFunniestElfBotVotes(st.miniGame);
+            this.tallyFunniestElfQuestion(st.miniGame);
+          } else {
+            this.resolveMiniGame();
+          }
+          return;
+        }
+        if (st.miniGame.stage === 'playing' && ['drawing-challenge', 'naughty-pitch', 'carol-mashup', 'grinch-bluff'].includes(st.miniGame.gameId)) {
           this.enterVotingStage();
           this.broadcastState();
         } else {
@@ -1288,7 +1543,13 @@ export class GameRoom extends DurableObject {
         if (conn.role === 'player' && conn.playerId !== st.reward.winnerId) return;
         const winner = st.players[st.reward.winnerId];
         if (!winner) return;
-        if (msg.action === 'steal' && st.reward.participantIds.includes(msg.targetA) && msg.targetA !== winner.id) {
+        if (
+          msg.action === 'steal' &&
+          msg.targetA &&
+          st.players[msg.targetA] &&
+          msg.targetA !== winner.id &&
+          !isPlayerLocked(st.players[msg.targetA])
+        ) {
           swapPlayerGifts(st, winner.id, msg.targetA);
           this.triggerSwapAnim([[winner.id, msg.targetA]], `${winner.name} stole ${st.players[msg.targetA].name}'s gift!`);
           st.reward.summary = `${winner.name} STOLE ${st.players[msg.targetA].name}'s gift! (Brawl gifts stay unlocked!)`;
@@ -1300,10 +1561,13 @@ export class GameRoom extends DurableObject {
           );
         } else if (
           msg.action === 'swap' &&
+          msg.targetA &&
           msg.targetB &&
           msg.targetA !== msg.targetB &&
-          st.reward.participantIds.includes(msg.targetA) &&
-          st.reward.participantIds.includes(msg.targetB)
+          st.players[msg.targetA] &&
+          st.players[msg.targetB] &&
+          !isPlayerLocked(st.players[msg.targetA]) &&
+          !isPlayerLocked(st.players[msg.targetB])
         ) {
           swapPlayerGifts(st, msg.targetA, msg.targetB);
           this.triggerSwapAnim([[msg.targetA, msg.targetB]], `${winner.name} forced a swap!`);
@@ -1313,6 +1577,14 @@ export class GameRoom extends DurableObject {
             `Mischievous! Player ${winner.playerNumber} (${winner.name}) forces ${st.players[msg.targetA].name} and ${st.players[msg.targetB].name} to swap gifts!`,
             'celebrate',
             [playerClipId(winner.playerNumber), 'reward-brawl-swap']
+          );
+        } else {
+          st.reward.summary = `${winner.name} chose to KEEP their current gift!`;
+          this.logEvent(`🏆 Brawl Winner ${winner.name} kept their gift!`);
+          this.saySanta(
+            `Player ${winner.playerNumber} (${winner.name}) keeps their current gift!`,
+            'jolly',
+            [playerClipId(winner.playerNumber), 'reward-kept']
           );
         }
         st.reward.resolved = true;
@@ -1405,6 +1677,8 @@ export class GameRoom extends DurableObject {
         st.reward = null;
         st.peekWavePlan = buildPeekWavePlan(st.seatOrder, st.totalRounds);
         st.turnsPerRound = Math.max(3, Math.min(6, st.seatOrder.length));
+        this.miniGamePlayCounts = {};
+        this.lastMiniGameId = null;
         this.logEvent('🔄 Game restarted from Round 1 with the same seating circle!');
         this.beginNextRound();
         return;
@@ -1918,6 +2192,35 @@ export class GameRoom extends DurableObject {
     }
   }
 
+  /**
+   * Weighted mini-game selector: strongly favors games that haven't been played yet (6x decay per play + extra back-to-back penalty)
+   * so the group experiences all mini-games across the party!
+   */
+  private pickWeightedMiniGame(pool: MiniGameId[], avoidId?: MiniGameId): MiniGameId {
+    const candidates =
+      avoidId && pool.length > 1 ? pool.filter((id) => id !== avoidId) : [...pool];
+    if (candidates.length === 0) return pool[0];
+
+    const weights = candidates.map((gid) => {
+      const plays = this.miniGamePlayCounts[gid] || 0;
+      let w = 1 / Math.pow(6, plays);
+      if (gid === this.lastMiniGameId && candidates.length > 1) {
+        w *= 0.15;
+      }
+      return w;
+    });
+
+    const totalWeight = weights.reduce((acc, w) => acc + w, 0);
+    if (totalWeight <= 0) return pickRandom(candidates);
+
+    let r = Math.random() * totalWeight;
+    for (let i = 0; i < candidates.length; i++) {
+      r -= weights[i];
+      if (r <= 0) return candidates[i];
+    }
+    return candidates[candidates.length - 1];
+  }
+
   private startAnnouncement(
     mode: '1v1' | 'brawl',
     attackerId: string,
@@ -1927,26 +2230,68 @@ export class GameRoom extends DurableObject {
     const st = this.stateData!;
     this.clearTimers();
 
-    let gameId = forcedGameId;
+    const totalPlayers = st.seatOrder.length;
+    let gameId = forcedGameId && !MINI_GAMES[forcedGameId]?.hidden ? forcedGameId : undefined;
     if (!gameId) {
       if (mode === 'brawl') {
-        const pool = participantIds.length === 3 ? BRAWL_GAME_IDS : BRAWL_GAME_IDS.filter((g) => g !== 'pass-defuse');
-        gameId = pickRandom(pool);
+        const pool = BRAWL_GAME_IDS.filter((g) => {
+          if (g === 'pass-defuse' && (participantIds.length < 3 || participantIds.length > 4)) return false;
+          if (g === 'drawing-challenge' && totalPlayers <= 5) return false;
+          return true;
+        });
+        gameId = this.pickWeightedMiniGame(pool);
       } else {
-        gameId = pickRandom(HEAD_TO_HEAD_IDS);
+        const pool = HEAD_TO_HEAD_IDS.filter((g) => {
+          if (g === 'drawing-challenge' && totalPlayers >= 6) return false;
+          return true;
+        });
+        gameId = this.pickWeightedMiniGame(pool);
       }
     }
 
-    // Pass-defuse strictly needs 3 players
+    // Pass-defuse strictly needs 3 players; Group Brawl Shake-Off includes EVERYONE; Christmas Draw It scales by party size!
+    let finalMode = mode;
     let finalParticipants = [...participantIds];
-    if (gameId === 'pass-defuse' && finalParticipants.length > 3) {
-      finalParticipants = finalParticipants.slice(0, 3);
+    if (gameId === 'drawing-challenge') {
+      const limits = getDrawingPlayerLimits(totalPlayers);
+      if (totalPlayers <= 5) {
+        finalMode = '1v1';
+        finalParticipants = finalParticipants.slice(0, 2);
+      } else {
+        finalMode = 'brawl';
+        const targetCount =
+          limits.min === limits.max
+            ? limits.max
+            : Math.random() > 0.5
+              ? limits.max
+              : limits.min;
+        if (finalParticipants.length < limits.min) {
+          finalParticipants = selectBrawlParticipants(st, targetCount, attackerId);
+        } else if (finalParticipants.length > limits.max) {
+          finalParticipants = finalParticipants.slice(0, limits.max);
+        }
+      }
+    } else if (mode === 'brawl' && gameId === 'shake-off') {
+      const eligible = st.seatOrder.filter((id) => {
+        const p = st.players[id];
+        if (!p) return false;
+        if (id !== attackerId && p.groupAvoidPingsLeft > 0) {
+          if (!finalParticipants.includes(id)) {
+            p.groupAvoidPingsLeft -= 1;
+          }
+          return false;
+        }
+        return true;
+      });
+      finalParticipants = eligible.length >= 2 ? eligible : [...st.seatOrder];
+    } else if (gameId === 'pass-defuse' && finalParticipants.length > 4) {
+      finalParticipants = finalParticipants.slice(0, 4);
     }
 
     const meta = MINI_GAMES[gameId];
     st.phase = 'game-announce';
     st.announcement = {
-      mode,
+      mode: finalMode,
       gameId,
       attackerId,
       participantIds: finalParticipants,
@@ -1958,14 +2303,41 @@ export class GameRoom extends DurableObject {
       historyLog: [],
     };
 
-    const names = finalParticipants.map((id) => st.players[id]?.name).join(' vs ');
-    this.logEvent(`${meta.emoji} ${mode === 'brawl' ? 'GROUP BRAWL' : '1v1 DUEL'}: ${meta.name} (${names})`);
+    const names =
+      finalMode === 'brawl' && gameId === 'shake-off'
+        ? `All ${finalParticipants.length} Players`
+        : finalParticipants.map((id) => st.players[id]?.name).join(' vs ');
+    this.logEvent(`${meta.emoji} ${finalMode === 'brawl' ? 'GROUP BRAWL' : '1v1 DUEL'}: ${meta.name} (${names})`);
     const ruleClip =
-      gameId === 'present-stacker'
+      gameId === 'santa-toss'
+        ? 'rules-santa-toss'
+        : gameId === 'present-stacker'
         ? 'rules-present-stacker'
         : gameId === 'quick-draw'
           ? 'rules-quick-draw'
-          : `mg-${gameId}`;
+          : gameId === 'elf-assembly'
+            ? 'rules-elf-assembly'
+            : gameId === 'shake-off'
+              ? 'rules-shake-off'
+              : gameId === 'snowball-sniper'
+                ? 'rules-snowball-sniper'
+                : gameId === 'drawing-challenge'
+                  ? 'rules-drawing-challenge'
+                  : gameId === 'naughty-memory'
+                    ? 'rules-naughty-memory'
+                    : gameId === 'rps'
+                      ? 'rules-rps'
+                      : gameId === 'carol-mashup'
+                        ? 'rules-carol-mashup'
+                        : gameId === 'holiday-trivia'
+                          ? 'rules-holiday-trivia'
+                          : gameId === 'sleigh-slalom'
+                            ? 'rules-sleigh-slalom'
+                            : gameId === 'majority-rules'
+                              ? 'rules-majority-rules'
+                              : gameId === 'pass-defuse'
+                                ? 'rules-pass-defuse'
+                                : `mg-${gameId}`;
     const announceClips =
       mode === '1v1' && finalParticipants.length === 2
         ? [
@@ -2028,9 +2400,14 @@ export class GameRoom extends DurableObject {
 
     if (cardId === 'add-player') {
       if (!ann.participantIds.includes(playerId)) return;
+      const maxAllowed = getMaxParticipantsForGame(ann.gameId, st.seatOrder.length);
+      if (ann.participantIds.length >= maxAllowed) return;
       if (!targetPlayerId || !st.players[targetPlayerId] || ann.participantIds.includes(targetPlayerId)) return;
       player.bonusCardUsed = true;
       ann.participantIds.push(targetPlayerId);
+      if (ann.participantIds.length >= 3) {
+        ann.mode = 'brawl';
+      }
       const targetName = st.players[targetPlayerId].name;
       ann.historyLog.push(`➕ ${player.name} played ADD PLAYER and dragged ${targetName} into the match!`);
       this.logEvent(`➕ ${player.name} dragged ${targetName} into ${MINI_GAMES[ann.gameId].name}!`);
@@ -2039,17 +2416,59 @@ export class GameRoom extends DurableObject {
         'dramatic',
         [playerClipId(player.playerNumber), 'card-add-player']
       );
+    } else if (cardId === 'join-game') {
+      if (ann.participantIds.includes(playerId)) return;
+      const maxAllowed = getMaxParticipantsForGame(ann.gameId, st.seatOrder.length);
+      if (ann.participantIds.length >= maxAllowed) return;
+      player.bonusCardUsed = true;
+      ann.participantIds.push(playerId);
+      if (ann.participantIds.length >= 3) {
+        ann.mode = 'brawl';
+      }
+      ann.historyLog.push(`🎟️ ${player.name} played JOIN GAME and jumped into the match!`);
+      this.logEvent(`🎟️ ${player.name} played JOIN GAME to enter ${MINI_GAMES[ann.gameId].name}!`);
+      this.saySanta(
+        `Make room! Player ${player.playerNumber} (${player.name}) played Join Game and jumped right into the showdown!`,
+        'dramatic',
+        [playerClipId(player.playerNumber), 'card-join-game']
+      );
     } else if (cardId === 're-roll') {
       player.bonusCardUsed = true;
-      const pool = (ann.mode === 'brawl' ? BRAWL_GAME_IDS : HEAD_TO_HEAD_IDS).filter((id) => id !== ann.gameId);
-      ann.gameId = pickRandom(pool);
+      const totalP = st.seatOrder.length;
+      const pool = (ann.mode === 'brawl' ? BRAWL_GAME_IDS : HEAD_TO_HEAD_IDS).filter((id) => {
+        if (id === ann.gameId) return false;
+        if (id === 'drawing-challenge' && ann.mode === 'brawl' && totalP <= 5) return false;
+        if (id === 'drawing-challenge' && ann.mode === '1v1' && totalP >= 6) return false;
+        if (id === 'pass-defuse' && (ann.participantIds.length < 3 || ann.participantIds.length > 4)) return false;
+        if (ann.participantIds.length > getMaxParticipantsForGame(id, totalP)) return false;
+        return true;
+      });
+      ann.gameId = this.pickWeightedMiniGame(pool, ann.gameId);
+      if (ann.gameId === 'drawing-challenge') {
+        const limits = getDrawingPlayerLimits(totalP);
+        if (totalP <= 5) {
+          ann.mode = '1v1';
+          ann.participantIds = ann.participantIds.slice(0, 2);
+        } else {
+          ann.mode = 'brawl';
+          const targetCount =
+            limits.min === limits.max ? limits.max : Math.random() > 0.5 ? limits.max : limits.min;
+          if (ann.participantIds.length < limits.min) {
+            ann.participantIds = selectBrawlParticipants(st, targetCount, ann.attackerId);
+          } else if (ann.participantIds.length > limits.max) {
+            ann.participantIds = ann.participantIds.slice(0, limits.max);
+          }
+        }
+      } else if (ann.mode === 'brawl') {
+        if (ann.gameId === 'shake-off') {
+          const eligible = st.seatOrder.filter((id) => id === ann.attackerId || st.players[id]?.groupAvoidPingsLeft <= 0);
+          ann.participantIds = eligible.length >= 2 ? eligible : [...st.seatOrder];
+        } else if (ann.participantIds.length > 4) {
+          ann.participantIds = ann.participantIds.slice(0, 4);
+        }
+      }
       const meta = MINI_GAMES[ann.gameId];
-      const rerollRuleClip =
-        ann.gameId === 'present-stacker'
-          ? 'rules-present-stacker'
-          : ann.gameId === 'quick-draw'
-            ? 'rules-quick-draw'
-            : `mg-${ann.gameId}`;
+      const rerollRuleClip = `rules-${ann.gameId}`;
       ann.historyLog.push(`🎲 ${player.name} played RE-ROLL! New game: ${meta.name}!`);
       this.logEvent(`🎲 ${player.name} re-rolled the mini-game to ${meta.name}!`);
       this.saySanta(
@@ -2058,35 +2477,41 @@ export class GameRoom extends DurableObject {
         [playerClipId(player.playerNumber), 'card-reroll', rerollRuleClip]
       );
     } else if (cardId === 'pick-game') {
-      if (!chosenGameId || !MINI_GAMES[chosenGameId]) return;
+      if (!chosenGameId || !MINI_GAMES[chosenGameId] || MINI_GAMES[chosenGameId].hidden) return;
       player.bonusCardUsed = true;
       ann.gameId = chosenGameId;
+      const totalP = st.seatOrder.length;
+      if (chosenGameId === 'drawing-challenge') {
+        const limits = getDrawingPlayerLimits(totalP);
+        if (totalP <= 5) {
+          ann.mode = '1v1';
+          ann.participantIds = ann.participantIds.slice(0, 2);
+        } else {
+          ann.mode = 'brawl';
+          const targetCount =
+            limits.min === limits.max ? limits.max : Math.random() > 0.5 ? limits.max : limits.min;
+          if (ann.participantIds.length < limits.min) {
+            ann.participantIds = selectBrawlParticipants(st, targetCount, ann.attackerId);
+          } else if (ann.participantIds.length > limits.max) {
+            ann.participantIds = ann.participantIds.slice(0, limits.max);
+          }
+        }
+      } else if (ann.mode === 'brawl') {
+        if (chosenGameId === 'shake-off') {
+          const eligible = st.seatOrder.filter((id) => id === ann.attackerId || st.players[id]?.groupAvoidPingsLeft <= 0);
+          ann.participantIds = eligible.length >= 2 ? eligible : [...st.seatOrder];
+        } else if (ann.participantIds.length > 4) {
+          ann.participantIds = ann.participantIds.slice(0, 4);
+        }
+      }
       const meta = MINI_GAMES[chosenGameId];
-      const pickedRuleClip =
-        chosenGameId === 'present-stacker'
-          ? 'rules-present-stacker'
-          : chosenGameId === 'quick-draw'
-            ? 'rules-quick-draw'
-            : `mg-${chosenGameId}`;
+      const pickedRuleClip = `rules-${chosenGameId}`;
       ann.historyLog.push(`🎯 ${player.name} played PICK THE GAME and chose ${meta.name}!`);
       this.logEvent(`🎯 ${player.name} hand-picked ${meta.name}!`);
       this.saySanta(
         `Power move! Player ${player.playerNumber} (${player.name}) used Pick the Game! ${meta.name}! ${meta.instructions}`,
         'dramatic',
         [playerClipId(player.playerNumber), 'card-pick-game', pickedRuleClip]
-      );
-    } else if (cardId === 'saboteur') {
-      player.bonusCardUsed = true;
-      const eff = pickRandom(SABOTEUR_EFFECTS);
-      ann.saboteurUserId = playerId;
-      ann.saboteurEffect = eff;
-      const effLabel = eff === 'shrink' ? 'Shrinking Buttons' : eff === 'invert' ? 'Inverted Colors' : 'Screen Wobble';
-      ann.historyLog.push(`🧨 ${player.name} played THE SABOTEUR (${effLabel} for 5s)!`);
-      this.logEvent(`🧨 ${player.name} unleashed THE SABOTEUR (${effLabel})!`);
-      this.saySanta(
-        `Naughty list alert! Player ${player.playerNumber} (${player.name}) unleashed The Saboteur! Everyone else gets hit with ${effLabel} for five seconds!`,
-        'urgent',
-        [playerClipId(player.playerNumber), 'card-saboteur']
       );
     }
 
@@ -2106,6 +2531,11 @@ export class GameRoom extends DurableObject {
     this.clearTimers();
     const meta = MINI_GAMES[ann.gameId];
     const now = Date.now();
+
+    if (!st.practiceMode) {
+      this.miniGamePlayCounts[ann.gameId] = (this.miniGamePlayCounts[ann.gameId] || 0) + 1;
+      this.lastMiniGameId = ann.gameId;
+    }
 
     // Update fair-play participation counter
     for (const pid of ann.participantIds) {
@@ -2168,7 +2598,15 @@ export class GameRoom extends DurableObject {
       mg.rps = {
         wins,
         targetWins: 2,
-        currentRound: { roundNum: 1, choices: {}, resolved: false, roundWinners: [] },
+        currentRound: {
+          roundNum: 1,
+          choices: {},
+          resolved: false,
+          roundWinners: [],
+          winningChoice: null,
+          losingChoice: null,
+          roundDurationMs: 6000,
+        },
       };
     } else if (mg.gameId === 'drawing-challenge') {
       mg.prompt = pickRandom(DRAWING_WORDS);
@@ -2193,10 +2631,48 @@ export class GameRoom extends DurableObject {
         mg.submissions[id] = text;
       });
     } else if (mg.gameId === 'holiday-trivia') {
-      mg.triviaQuestion = pickRandom(HOLIDAY_TRIVIA);
-      mg.triviaAnswers = {};
+      const pickedQuestions = shuffleArray([...HOLIDAY_TRIVIA]).slice(0, 5);
+      mg.trivia = {
+        phase: 'question',
+        phaseDurationMs: 15000,
+        roundNum: 1,
+        totalRounds: 5,
+        questions: pickedQuestions,
+        answers: {},
+        lastRoundResults: {},
+        tiedPlayerIds: [],
+        diceRolls: {},
+        diceRound: 1,
+      };
     } else if (mg.gameId === 'majority-rules') {
-      mg.prompt = pickRandom(MAJORITY_RULES_PROMPTS);
+      const allIndices = MAJORITY_RULES_PROMPTS.map((_, idx) => idx);
+      const pickedIndices = shuffleArray(allIndices).slice(0, 5);
+      const pickedPrompts = pickedIndices.map((idx) => MAJORITY_RULES_PROMPTS[idx]);
+      const answersByPlayer: Record<string, string[]> = {};
+      const answeredCounts: Record<string, number> = {};
+      const playerQuestionOrders: Record<string, number[]> = {};
+      const previousScores: Record<string, number> = {};
+      mg.participantIds.forEach((id) => {
+        answersByPlayer[id] = ['', '', '', '', ''];
+        answeredCounts[id] = 0;
+        playerQuestionOrders[id] = shuffleArray([0, 1, 2, 3, 4]);
+        previousScores[id] = 0;
+      });
+      mg.funniestElf = {
+        phase: 'answering',
+        phaseDurationMs: 30000,
+        questions: pickedPrompts,
+        promptIndices: pickedIndices,
+        playerQuestionOrders,
+        answersByPlayer,
+        answeredCounts,
+        currentVoteQuestionIdx: 0,
+        currentVoteOrder: [],
+        scoreboardOrder: shuffleArray([...mg.participantIds]),
+        currentVotes: {},
+        lastQuestionVoteCounts: {},
+        previousScores,
+      };
     } else if (mg.gameId === 'phone-simon') {
       mg.simon = {
         currentCommand: null,
@@ -2204,14 +2680,28 @@ export class GameRoom extends DurableObject {
         responded: {},
       };
     } else if (mg.gameId === 'pass-defuse') {
-      mg.defuse = this.createDefuseState(mg.participantIds);
+      mg.reindeerRace = this.createReindeerRaceState(mg.participantIds);
+    } else if (mg.gameId === 'naughty-memory') {
+      mg.memory = this.createNaughtyMemoryState(mg.participantIds);
     }
 
     st.phase = 'minigame';
     st.miniGame = mg;
     st.announcement = null;
     if (st.practiceMode) {
-      if (mg.gameId === 'present-stacker') {
+      if (mg.gameId === 'santa-toss') {
+        this.saySanta(
+          `Present Toss! Pull back the slingshot next to my sleigh and use the white dotted line to aim at the glowing green chimney! Judge how far back to pull to drop each gift in, and build a streak for bonus points!`,
+          'jolly',
+          ['rules-santa-toss']
+        );
+      } else if (mg.gameId === 'rps') {
+        this.saySanta(
+          `Elf, Reindeer, Candy Cane! Remember: Elf rides the Reindeer, Reindeer eats the Candy Cane, and Candy Cane puts the Elf into a sugar crash! First to two wins takes the showdown!`,
+          'jolly',
+          ['rules-rps']
+        );
+      } else if (mg.gameId === 'present-stacker') {
         this.saySanta(
           `Gift Stacker! Tap Drop to release heavy presents from the moving crane! Hold the white shimmery finish line for one and a half seconds, or stack the highest gift in twenty-five seconds to win!`,
           'jolly',
@@ -2222,6 +2712,66 @@ export class GameRoom extends DurableObject {
           `Santa Quick Draw! Hold steady on the red flag, then smash Stop the instant Santa raises the green flag!`,
           'jolly',
           ['rules-quick-draw']
+        );
+      } else if (mg.gameId === 'elf-assembly') {
+        this.saySanta(
+          `Elf Assembly Line! Drag each colored present into its matching chute, and flick black packages off the side before thirty seconds of conveyor mayhem runs out!`,
+          'jolly',
+          ['rules-elf-assembly']
+        );
+      } else if (mg.gameId === 'shake-off') {
+        this.saySanta(
+          `The Shake Off! Shake your phone side to side as fast as you can to ring your Christmas bell! Highest number of rings in fifteen seconds wins!`,
+          'jolly',
+          ['rules-shake-off']
+        );
+      } else if (mg.gameId === 'snowball-sniper') {
+        this.saySanta(
+          `Snowball Sniper! Tap the green monsters in the windows for five points, spare the elves and reindeer, and get ready for an all-out monster blitz in the final five seconds!`,
+          'jolly',
+          ['rules-snowball-sniper']
+        );
+      } else if (mg.gameId === 'drawing-challenge') {
+        this.saySanta(
+          `Christmas Draw It! Use the six holiday colors to sketch the secret Christmas scene on your phone! When time is up, everyone votes anonymously on the TV to crown the best artist!`,
+          'jolly',
+          ['rules-drawing-challenge']
+        );
+      } else if (mg.gameId === 'carol-mashup') {
+        this.saySanta(
+          `Christmas Carol Mashup! Finish the classic holiday lyric on your phone with your funniest creative twist! When everyone is done, vote anonymously for your favorite lyric!`,
+          'jolly',
+          ['rules-carol-mashup']
+        );
+      } else if (mg.gameId === 'holiday-trivia') {
+        this.saySanta(
+          `Christmas Trivia! Answer five rounds of multiple choice holiday questions on your phone! Every right answer earns a point, and if there is a tie at the end, you will roll two dice to crown the winner!`,
+          'jolly',
+          ['rules-holiday-trivia']
+        );
+      } else if (mg.gameId === 'sleigh-slalom') {
+        this.saySanta(
+          `Snowman Sled Run! Turn your phone sideways and tilt left and right to steer your snowman down the mountain! Rack up distance and grab floating golden bells for thirty seconds, and dodge the trees and rocks so they don't slow you down!`,
+          'jolly',
+          ['rules-sleigh-slalom']
+        );
+      } else if (mg.gameId === 'majority-rules') {
+        this.saySanta(
+          `The Funniest Elf! Answer five mischievous Christmas questions on your phone with thirty seconds per question! Then listen as each question is read out loud and vote in twenty seconds for one hundred points a vote — highest total score wins!`,
+          'jolly',
+          ['rules-majority-rules']
+        );
+      } else if (mg.gameId === 'pass-defuse') {
+        this.saySanta(
+          `Reindeer Derby! Turn your phone sideways and line up at the Frost Peaks starting gate! Match the glowing symbol on the top wooden signboard using the arrow, X, circle, and triangle buttons — first reindeer to reach the end of the racetrack and cross the finish line wins!`,
+          'jolly',
+          ['rules-pass-defuse']
+        );
+      } else if (mg.gameId === 'naughty-memory') {
+        this.saySanta(
+          `Naughty List Memory! Memorize where the candy canes, coal, and nutcrackers are hiding before the lids close! Then place the two target symbols onto every matching box — highest accuracy wins!`,
+          'jolly',
+          ['rules-naughty-memory']
         );
       } else {
         this.saySanta(`Hit Start for ${meta.name}! ${meta.tagline}`, 'jolly', [`mg-${ann.gameId}`]);
@@ -2315,10 +2865,22 @@ export class GameRoom extends DurableObject {
         if (st.phase !== 'minigame' || st.miniGame !== mg || mg.stage !== 'playing') return;
         const activeNow = Date.now();
         const durationMs = mg.gameDurationMs || meta.durationSec * 1000;
+        // Add +500ms server transit grace so phones run exact `durationMs`, lock inputs at 0:00,
+        // and flush their final hit/shake over mobile WebSocket BEFORE resolveMiniGame() freezes scores!
+        const transitGraceMs = [
+          'santa-toss',
+          'shake-off',
+          'snowball-sniper',
+          'elf-assembly',
+          'present-stacker',
+          'sleigh-slalom',
+        ].includes(mg.gameId)
+          ? 500
+          : 0;
         mg.introStage = 'active';
         mg.introCountdownStep = 0;
         mg.startedAt = activeNow;
-        mg.endsAt = activeNow + durationMs;
+        mg.endsAt = activeNow + durationMs + transitGraceMs;
         mg.saboteurEndsAt = mg.saboteurEffect ? activeNow + 5500 : 0;
 
         if (mg.gameId === 'quick-draw') {
@@ -2336,6 +2898,29 @@ export class GameRoom extends DurableObject {
           if (!mg.finished[id]) mg.statusText[id] = 'Playing...';
         });
         this.broadcastState();
+
+        if (mg.gameId === 'naughty-memory' && mg.memory) {
+          this.startNaughtyMemoryFlow(mg);
+          return;
+        }
+
+        if (mg.gameId === 'rps' && mg.rps) {
+          mg.endsAt = activeNow + 180000;
+          this.beginRPSRound(mg, 1);
+          return;
+        }
+
+        if (mg.gameId === 'holiday-trivia' && mg.trivia) {
+          mg.endsAt = activeNow + 180000;
+          this.beginTriviaRound(mg, 1);
+          return;
+        }
+
+        if (mg.gameId === 'majority-rules' && mg.funniestElf) {
+          mg.endsAt = activeNow + 360000;
+          this.beginFunniestElfFlow(mg);
+          return;
+        }
 
         // Start active bots + game loop timers now that 3-2-1 finished!
         this.scheduleBotMiniGamePlay(mg);
@@ -2392,6 +2977,30 @@ export class GameRoom extends DurableObject {
     }
   }
 
+  private createReindeerRaceState(participantIds: string[]): ReindeerRaceState {
+    const symbols: ReindeerSymbol[] = ['left', 'down', 'up', 'right', 'x', 'circle', 'triangle'];
+    const targetPresses = 50;
+    const sequence: ReindeerSymbol[] = [];
+    for (let i = 0; i < targetPresses; i++) {
+      // Avoid 3 identical symbols in a row while keeping crisp variety across all 7 buttons!
+      let pool = symbols;
+      if (i >= 2 && sequence[i - 1] === sequence[i - 2]) {
+        pool = symbols.filter((s) => s !== sequence[i - 1]);
+      }
+      sequence.push(pickRandom(pool));
+    }
+    const progress: Record<string, number> = {};
+    participantIds.forEach((pid) => {
+      progress[pid] = 0;
+    });
+    return {
+      targetPresses,
+      sequence,
+      progress,
+      finishTimesMs: {},
+    };
+  }
+
   private createDefuseState(participantIds: string[]): DefuseState {
     const shuffled = shuffleArray([...participantIds]);
     const holderId = shuffled[0];
@@ -2434,6 +3043,589 @@ export class GameRoom extends DurableObject {
       remainingTargets: [...participantIds],
       activeClaimerId: null,
     };
+  }
+
+  // ===================== NAUGHTY LIST MEMORY (16-BOX REVEAL + 2-DICE TIEBREAKER) =====================
+
+  private createNaughtyMemoryState(participantIds: string[]): NaughtyMemoryState {
+    const allItems: NaughtyMemoryItem[] = shuffleArray(['nutcracker', 'coal', 'candy']);
+    const counts = [6, 5, 5];
+    const pool: NaughtyMemoryItem[] = [];
+    allItems.forEach((it, idx) => {
+      for (let c = 0; c < counts[idx]; c++) pool.push(it);
+    });
+    const items = shuffleArray(pool);
+
+    const baseColors: NaughtyMemoryBoxColor[] = [
+      'red', 'red', 'red', 'red',
+      'green', 'green', 'green', 'green',
+      'white', 'white', 'white', 'white',
+      'blue', 'blue', 'blue', 'blue',
+    ];
+    const boxColors = shuffleArray(baseColors);
+
+    const targetPool = shuffleArray<NaughtyMemoryItem>(['nutcracker', 'coal', 'candy']);
+    const targetItems: [NaughtyMemoryItem, NaughtyMemoryItem] = [targetPool[0], targetPool[1]];
+
+    const placements: Record<string, Record<number, NaughtyMemoryItem>> = {};
+    const guessedDone: Record<string, boolean> = {};
+    participantIds.forEach((pid) => {
+      placements[pid] = {};
+      guessedDone[pid] = false;
+    });
+
+    return {
+      phase: 'closed-intro',
+      phaseDurationMs: 900,
+      items,
+      boxColors,
+      targetItems,
+      placements,
+      guessedDone,
+      percentages: {},
+      correctCounts: {},
+      wrongCounts: {},
+      tiedPlayerIds: [],
+      diceRolls: {},
+      diceRound: 1,
+    };
+  }
+
+  private startNaughtyMemoryFlow(mg: MiniGameState) {
+    const st = this.stateData!;
+    const mem = mg.memory;
+    if (!mem) return;
+
+    for (const t of this.quickDrawTimers) clearTimeout(t);
+    this.quickDrawTimers = [];
+
+    // 1. Boxes start closed (0.9s), then lids lift off!
+    mem.phase = 'closed-intro';
+    mem.phaseDurationMs = 900;
+    mg.endsAt = Date.now() + 90000;
+    mg.participantIds.forEach((id) => {
+      mg.statusText[id] = 'Opening Boxes…';
+    });
+    this.broadcastState();
+
+    // 2. At 0.9s: Lids remove to reveal all 16 items for 10 seconds!
+    this.quickDrawTimers.push(
+      setTimeout(() => {
+        if (st.phase !== 'minigame' || st.miniGame !== mg || !mg.memory) return;
+        mem.phase = 'memorize';
+        mem.phaseDurationMs = 10000;
+        mg.participantIds.forEach((id) => {
+          mg.statusText[id] = 'Memorizing…';
+        });
+        this.broadcastState();
+      }, 900)
+    );
+
+    // 3. After 10s (at 10.9s): Lids place themselves back on the boxes! Hold 3s with NO timer!
+    this.quickDrawTimers.push(
+      setTimeout(() => {
+        if (st.phase !== 'minigame' || st.miniGame !== mg || !mg.memory) return;
+        mem.phase = 'lids-closing';
+        mem.phaseDurationMs = 3000;
+        mg.participantIds.forEach((id) => {
+          mg.statusText[id] = 'Lids Closing…';
+        });
+        this.broadcastState();
+      }, 10900)
+    );
+
+    // 4. After 3s (at 13.9s): 2 Target Symbols appear at the top! 20s Guessing Phase!
+    this.quickDrawTimers.push(
+      setTimeout(() => {
+        if (st.phase !== 'minigame' || st.miniGame !== mg || !mg.memory) return;
+        mem.phase = 'guessing';
+        mem.phaseDurationMs = 20000;
+        mg.participantIds.forEach((id) => {
+          mg.statusText[id] = 'Labeling Boxes…';
+        });
+        this.broadcastState();
+
+        // Bots simulate realistic human memory recall during the 20s guessing window!
+        const botIds = mg.participantIds.filter((id) => st.players[id]?.isBot);
+        const targetSet = new Set(mem.targetItems);
+        for (const botId of botIds) {
+          const delayMs = 7500 + Math.floor(Math.random() * 7500);
+          this.quickDrawTimers.push(
+            setTimeout(() => {
+              if (
+                st.phase !== 'minigame' ||
+                st.miniGame !== mg ||
+                mg.memory?.phase !== 'guessing' ||
+                mem.guessedDone[botId]
+              ) {
+                return;
+              }
+              const botPlacements: Record<number, NaughtyMemoryItem> = {};
+              const recallRate = 0.66 + Math.random() * 0.24; // ~66%–90% recall
+              for (let idx = 0; idx < 16; idx++) {
+                const actual = mem.items[idx];
+                if (targetSet.has(actual)) {
+                  if (Math.random() < recallRate) {
+                    botPlacements[idx] = actual;
+                  } else if (Math.random() < 0.16) {
+                    botPlacements[idx] =
+                      actual === mem.targetItems[0] ? mem.targetItems[1] : mem.targetItems[0];
+                  }
+                } else if (Math.random() < 0.12) {
+                  botPlacements[idx] = pickRandom(mem.targetItems);
+                }
+              }
+              mem.placements[botId] = botPlacements;
+              mem.guessedDone[botId] = true;
+              mg.statusText[botId] = `Locked In! ✓ (${Object.keys(botPlacements).length})`;
+              if (mg.participantIds.every((id) => mem.guessedDone[id])) {
+                this.enterNaughtyMemoryReveal();
+              } else {
+                this.broadcastState();
+              }
+            }, delayMs)
+          );
+        }
+
+        // 20s + 450ms mobile transit grace -> lock guessing & reveal placed symbols!
+        this.quickDrawTimers.push(
+          setTimeout(() => {
+            if (st.phase !== 'minigame' || st.miniGame !== mg || mg.memory?.phase !== 'guessing') {
+              return;
+            }
+            this.enterNaughtyMemoryReveal();
+          }, 20450)
+        );
+      }, 13900)
+    );
+  }
+
+  private enterNaughtyMemoryReveal() {
+    const st = this.stateData!;
+    const mg = st.miniGame;
+    const mem = mg?.memory;
+    if (!mg || !mem || (mem.phase !== 'guessing' && mem.phase !== 'lids-closing')) return;
+
+    for (const t of this.quickDrawTimers) clearTimeout(t);
+    this.quickDrawTimers = [];
+
+    // Grade ALL 16 boxes out of 16:
+    // - Target boxes (items in targetItems): right if player placed the exact matching symbol; wrong if wrong symbol or left blank.
+    // - Non-target boxes (the 3rd item): right if player left the box blank; wrong if player placed a symbol on it!
+    const targetSet = new Set(mem.targetItems);
+
+    for (const pid of mg.participantIds) {
+      const pl = mem.placements[pid] || {};
+      let right = 0;
+      let wrong = 0;
+      for (let idx = 0; idx < 16; idx++) {
+        const actual = mem.items[idx];
+        const placed = pl[idx];
+        const shouldHaveSymbol = targetSet.has(actual);
+        if (shouldHaveSymbol) {
+          if (placed === actual) {
+            right += 1;
+          } else {
+            wrong += 1;
+          }
+        } else {
+          if (!placed) {
+            right += 1;
+          } else {
+            wrong += 1;
+          }
+        }
+      }
+      const pct = Math.round((right / 16) * 100);
+      mem.correctCounts[pid] = right;
+      mem.wrongCounts[pid] = wrong;
+      mem.percentages[pid] = pct;
+      mg.scores[pid] = pct;
+      mg.statusText[pid] = `${pct}% (${right}/16 boxes)`;
+    }
+
+    // Stage 1 of Reveal (2.3s): Show every symbol placed on each player's closed boxes!
+    mem.phase = 'reveal-placed';
+    mem.phaseDurationMs = 2300;
+    this.broadcastState();
+
+    // Stage 2 of Reveal (after 2.3s, held for 3.8s): Symbols glow GREEN (right) or RED (wrong) + show %!
+    this.quickDrawTimers.push(
+      setTimeout(() => {
+        if (st.phase !== 'minigame' || st.miniGame !== mg || !mg.memory) return;
+        mem.phase = 'reveal-graded';
+        mem.phaseDurationMs = 3800;
+        this.broadcastState();
+
+        this.quickDrawTimers.push(
+          setTimeout(() => {
+            if (st.phase !== 'minigame' || st.miniGame !== mg || !mg.memory) return;
+            const maxPct = Math.max(...mg.participantIds.map((id) => mem.percentages[id] ?? 0));
+            const top = mg.participantIds.filter((id) => (mem.percentages[id] ?? 0) === maxPct);
+            if (top.length === 1) {
+              this.resolveMiniGame(top[0]);
+            } else {
+              this.startNaughtyMemoryDiceTiebreak(top, maxPct);
+            }
+          }, 3800)
+        );
+      }, 2300)
+    );
+  }
+
+  private startNaughtyMemoryDiceTiebreak(tiedIds: string[], tiedPct: number) {
+    const st = this.stateData!;
+    const mg = st.miniGame;
+    const mem = mg?.memory;
+    if (!mg || !mem) return;
+
+    for (const t of this.quickDrawTimers) clearTimeout(t);
+    this.quickDrawTimers = [];
+
+    mem.phase = 'dice-tiebreak';
+    mem.phaseDurationMs = 15000;
+    mem.tiedPlayerIds = [...tiedIds];
+    mem.diceRolls = {};
+    this.saySanta(
+      `Dead heat at ${tiedPct} percent! Tied players — tap your screen to roll two holiday dice! Highest roll wins!`,
+      'dramatic',
+      ['mg-defuse-tie']
+    );
+    this.broadcastState();
+
+    // Bots in tiebreaker roll after 1.5s
+    this.scheduleNaughtyMemoryBotDice(mg);
+  }
+
+  private scheduleNaughtyMemoryBotDice(mg: MiniGameState) {
+    const st = this.stateData!;
+    const mem = mg.memory;
+    if (!mem) return;
+
+    this.quickDrawTimers.push(
+      setTimeout(() => {
+        if (st.phase !== 'minigame' || st.miniGame !== mg || mg.memory?.phase !== 'dice-tiebreak') {
+          return;
+        }
+        let rolledAny = false;
+        for (const pid of mem.tiedPlayerIds) {
+          if (st.players[pid]?.isBot && !mem.diceRolls[pid]) {
+            mem.diceRolls[pid] = [
+              1 + Math.floor(Math.random() * 6),
+              1 + Math.floor(Math.random() * 6),
+            ];
+            rolledAny = true;
+          }
+        }
+        if (rolledAny) {
+          this.checkNaughtyMemoryDiceRolls();
+          this.broadcastState();
+        }
+      }, 1500)
+    );
+
+    // 15s safety fallback if a human player forgets to tap
+    this.quickDrawTimers.push(
+      setTimeout(() => {
+        if (st.phase !== 'minigame' || st.miniGame !== mg || mg.memory?.phase !== 'dice-tiebreak') {
+          return;
+        }
+        for (const pid of mem.tiedPlayerIds) {
+          if (!mem.diceRolls[pid]) {
+            mem.diceRolls[pid] = [
+              1 + Math.floor(Math.random() * 6),
+              1 + Math.floor(Math.random() * 6),
+            ];
+          }
+        }
+        this.checkNaughtyMemoryDiceRolls();
+        this.broadcastState();
+      }, 15000)
+    );
+  }
+
+  private checkNaughtyMemoryDiceRolls() {
+    const st = this.stateData!;
+    const mg = st.miniGame;
+    const mem = mg?.memory;
+    if (!mg || !mem || mem.phase !== 'dice-tiebreak') return;
+    if (!mem.tiedPlayerIds.every((id) => mem.diceRolls[id])) return;
+
+    for (const t of this.quickDrawTimers) clearTimeout(t);
+    this.quickDrawTimers = [];
+
+    // Hold 2.4s so everyone sees the 3D dice land & total up before resolving (or re-rolling on a double tie!)
+    this.quickDrawTimers.push(
+      setTimeout(() => {
+        if (st.phase !== 'minigame' || st.miniGame !== mg || mg.memory?.phase !== 'dice-tiebreak') {
+          return;
+        }
+        const sums: Record<string, number> = {};
+        for (const pid of mem.tiedPlayerIds) {
+          const r = mem.diceRolls[pid] || [1, 1];
+          sums[pid] = r[0] + r[1];
+        }
+        const maxSum = Math.max(...Object.values(sums));
+        const winners = mem.tiedPlayerIds.filter((id) => sums[id] === maxSum);
+
+        if (winners.length === 1) {
+          const champ = winners[0];
+          mg.statusText[champ] = `${mem.percentages[champ] ?? 0}% · 🎲 ${maxSum} Wins!`;
+          this.resolveMiniGame(champ);
+        } else {
+          // Tied on the dice roll too! Roll again!
+          mem.diceRound += 1;
+          mem.tiedPlayerIds = winners;
+          mem.diceRolls = {};
+          this.broadcastState();
+          this.scheduleNaughtyMemoryBotDice(mg);
+        }
+      }, 2400)
+    );
+  }
+
+  // ===================== CHRISTMAS TRIVIA (5 ROUNDS MULTIPLE CHOICE + 2-DICE TIEBREAKER) =====================
+
+  private beginTriviaRound(mg: MiniGameState, roundNum: number) {
+    const st = this.stateData!;
+    const triv = mg.trivia;
+    if (st.phase !== 'minigame' || st.miniGame !== mg || !triv) return;
+
+    for (const t of this.quickDrawTimers) clearTimeout(t);
+    this.quickDrawTimers = [];
+
+    const questionDurationMs = 15000;
+    triv.roundNum = roundNum;
+    triv.phase = 'question';
+    triv.phaseDurationMs = questionDurationMs;
+    triv.answers = {};
+    triv.lastRoundResults = {};
+
+    const currentQ = triv.questions[roundNum - 1];
+    mg.participantIds.forEach((id) => {
+      mg.statusText[id] = `Q${roundNum}/${triv.totalRounds} · Thinking…`;
+    });
+    this.broadcastState();
+
+    // Bots answer after 2.0s–5.2s (~62% accuracy so bots naturally get some right and some wrong!)
+    for (const pid of mg.participantIds) {
+      if (st.players[pid]?.isBot && currentQ) {
+        const botDelay = 2000 + Math.floor(Math.random() * 3200);
+        this.quickDrawTimers.push(
+          setTimeout(() => {
+            if (
+              st.phase !== 'minigame' ||
+              st.miniGame !== mg ||
+              !mg.trivia ||
+              mg.trivia.phase !== 'question' ||
+              mg.trivia.roundNum !== roundNum ||
+              mg.trivia.answers[pid] !== undefined
+            ) {
+              return;
+            }
+            const rightIdx = currentQ.correctIndex;
+            const wrongChoices = [0, 1, 2, 3].filter((idx) => idx !== rightIdx);
+            mg.trivia.answers[pid] =
+              Math.random() < 0.62 ? rightIdx : pickRandom(wrongChoices);
+            mg.statusText[pid] = 'Locked In! ✓';
+            if (mg.participantIds.every((id) => mg.trivia!.answers[id] !== undefined)) {
+              this.gradeTriviaRound();
+            } else {
+              this.broadcastState();
+            }
+          }, botDelay)
+        );
+      }
+    }
+
+    // 12-second question deadline (+400ms transit grace)
+    this.quickDrawTimers.push(
+      setTimeout(() => {
+        if (
+          st.phase !== 'minigame' ||
+          st.miniGame !== mg ||
+          !mg.trivia ||
+          mg.trivia.phase !== 'question' ||
+          mg.trivia.roundNum !== roundNum
+        ) {
+          return;
+        }
+        for (const pid of mg.participantIds) {
+          if (mg.trivia.answers[pid] === undefined) {
+            mg.trivia.answers[pid] = -1; // Timed out -> counts as wrong!
+          }
+        }
+        this.gradeTriviaRound();
+      }, questionDurationMs + 400)
+    );
+  }
+
+  private gradeTriviaRound() {
+    const st = this.stateData!;
+    const mg = st.miniGame;
+    const triv = mg?.trivia;
+    if (!mg || !triv || triv.phase !== 'question') return;
+
+    for (const t of this.quickDrawTimers) clearTimeout(t);
+    this.quickDrawTimers = [];
+
+    const currentQ = triv.questions[triv.roundNum - 1];
+    const rightIdx = currentQ ? currentQ.correctIndex : 0;
+
+    triv.phase = 'reveal';
+    triv.phaseDurationMs = 3400;
+    triv.lastRoundResults = {};
+
+    for (const pid of mg.participantIds) {
+      const picked = triv.answers[pid];
+      const isRight = picked === rightIdx;
+      triv.lastRoundResults[pid] = isRight ? 'right' : 'wrong';
+      if (isRight) {
+        mg.scores[pid] = (mg.scores[pid] || 0) + 1;
+      }
+      mg.statusText[pid] = isRight
+        ? `✓ RIGHT! (${mg.scores[pid]} pts)`
+        : `✗ WRONG (${mg.scores[pid]} pts)`;
+    }
+    this.broadcastState();
+
+    const completedRound = triv.roundNum;
+    this.quickDrawTimers.push(
+      setTimeout(() => {
+        if (st.phase !== 'minigame' || st.miniGame !== mg || !mg.trivia) return;
+        if (completedRound < triv.totalRounds) {
+          this.beginTriviaRound(mg, completedRound + 1);
+          return;
+        }
+
+        // All 5 questions completed! Check for sole winner vs 2-dice tiebreaker!
+        const maxScore = Math.max(...mg.participantIds.map((id) => mg.scores[id] ?? 0));
+        const top = mg.participantIds.filter((id) => (mg.scores[id] ?? 0) === maxScore);
+        if (top.length === 1) {
+          this.resolveMiniGame(top[0]);
+        } else {
+          this.startTriviaDiceTiebreak(top, maxScore);
+        }
+      }, 3400)
+    );
+  }
+
+  private startTriviaDiceTiebreak(tiedIds: string[], tiedScore: number) {
+    const st = this.stateData!;
+    const mg = st.miniGame;
+    const triv = mg?.trivia;
+    if (!mg || !triv) return;
+
+    for (const t of this.quickDrawTimers) clearTimeout(t);
+    this.quickDrawTimers = [];
+
+    triv.phase = 'dice-tiebreak';
+    triv.phaseDurationMs = 15000;
+    triv.tiedPlayerIds = [...tiedIds];
+    triv.diceRolls = {};
+    this.saySanta(
+      `Tied at ${tiedScore} out of 5! Tied players — tap your screen to roll two holiday dice! Highest roll wins!`,
+      'dramatic',
+      ['mg-defuse-tie']
+    );
+    this.broadcastState();
+    this.scheduleTriviaBotDice(mg);
+  }
+
+  private scheduleTriviaBotDice(mg: MiniGameState) {
+    const st = this.stateData!;
+    const triv = mg.trivia;
+    if (!triv) return;
+
+    this.quickDrawTimers.push(
+      setTimeout(() => {
+        if (
+          st.phase !== 'minigame' ||
+          st.miniGame !== mg ||
+          mg.trivia?.phase !== 'dice-tiebreak'
+        ) {
+          return;
+        }
+        let rolledAny = false;
+        for (const pid of triv.tiedPlayerIds) {
+          if (st.players[pid]?.isBot && !triv.diceRolls[pid]) {
+            triv.diceRolls[pid] = [
+              1 + Math.floor(Math.random() * 6),
+              1 + Math.floor(Math.random() * 6),
+            ];
+            rolledAny = true;
+          }
+        }
+        if (rolledAny) {
+          this.checkTriviaDiceRolls();
+          this.broadcastState();
+        }
+      }, 1500)
+    );
+
+    this.quickDrawTimers.push(
+      setTimeout(() => {
+        if (
+          st.phase !== 'minigame' ||
+          st.miniGame !== mg ||
+          mg.trivia?.phase !== 'dice-tiebreak'
+        ) {
+          return;
+        }
+        for (const pid of triv.tiedPlayerIds) {
+          if (!triv.diceRolls[pid]) {
+            triv.diceRolls[pid] = [
+              1 + Math.floor(Math.random() * 6),
+              1 + Math.floor(Math.random() * 6),
+            ];
+          }
+        }
+        this.checkTriviaDiceRolls();
+        this.broadcastState();
+      }, 15000)
+    );
+  }
+
+  private checkTriviaDiceRolls() {
+    const st = this.stateData!;
+    const mg = st.miniGame;
+    const triv = mg?.trivia;
+    if (!mg || !triv || triv.phase !== 'dice-tiebreak') return;
+    if (!triv.tiedPlayerIds.every((id) => triv.diceRolls[id])) return;
+
+    for (const t of this.quickDrawTimers) clearTimeout(t);
+    this.quickDrawTimers = [];
+
+    this.quickDrawTimers.push(
+      setTimeout(() => {
+        if (
+          st.phase !== 'minigame' ||
+          st.miniGame !== mg ||
+          mg.trivia?.phase !== 'dice-tiebreak'
+        ) {
+          return;
+        }
+        const sums: Record<string, number> = {};
+        for (const pid of triv.tiedPlayerIds) {
+          const r = triv.diceRolls[pid] || [1, 1];
+          sums[pid] = r[0] + r[1];
+        }
+        const maxSum = Math.max(...Object.values(sums));
+        const winners = triv.tiedPlayerIds.filter((id) => sums[id] === maxSum);
+
+        if (winners.length === 1) {
+          const champ = winners[0];
+          mg.statusText[champ] = `${mg.scores[champ] ?? 0}/5 · 🎲 ${maxSum} Wins!`;
+          this.resolveMiniGame(champ);
+        } else {
+          triv.diceRound += 1;
+          triv.tiedPlayerIds = winners;
+          triv.diceRolls = {};
+          this.broadcastState();
+          this.scheduleTriviaBotDice(mg);
+        }
+      }, 2500)
+    );
   }
 
   private startStandardMiniGameTimer() {
@@ -2540,57 +3732,481 @@ export class GameRoom extends DurableObject {
     this.tickTimer = setInterval(issueNext, 2400);
   }
 
+  private beginRPSRound(mg: MiniGameState, roundNum: number) {
+    const st = this.stateData!;
+    if (st.phase !== 'minigame' || st.miniGame !== mg || !mg.rps) return;
+
+    for (const t of this.quickDrawTimers) clearTimeout(t);
+    this.quickDrawTimers = [];
+
+    const roundDurationMs = 6000;
+    mg.rps.currentRound = {
+      roundNum,
+      choices: {},
+      resolved: false,
+      roundWinners: [],
+      winningChoice: null,
+      losingChoice: null,
+      roundDurationMs,
+    };
+    mg.participantIds.forEach((id) => {
+      mg.statusText[id] = `Round ${roundNum} — Pick!`;
+    });
+    this.broadcastState();
+
+    const rpsChoices: RPSChoice[] = ['elf', 'deer', 'candy'];
+
+    // Bots lock in after a natural 1.1s–2.0s pause
+    for (const pid of mg.participantIds) {
+      if (st.players[pid]?.isBot) {
+        const botDelay = 1100 + Math.floor(Math.random() * 900);
+        this.quickDrawTimers.push(
+          setTimeout(() => {
+            if (
+              st.phase !== 'minigame' ||
+              st.miniGame !== mg ||
+              !mg.rps ||
+              mg.rps.currentRound.roundNum !== roundNum ||
+              mg.rps.currentRound.resolved ||
+              mg.rps.currentRound.choices[pid]
+            ) {
+              return;
+            }
+            mg.rps.currentRound.choices[pid] = pickRandom(rpsChoices);
+            mg.statusText[pid] = 'Locked In! ✓';
+            this.checkRPSRound();
+            this.broadcastState();
+          }, botDelay)
+        );
+      }
+    }
+
+    // 6-second pick deadline (+350ms transit buffer) so nobody ever stalls a round!
+    this.quickDrawTimers.push(
+      setTimeout(() => {
+        if (
+          st.phase !== 'minigame' ||
+          st.miniGame !== mg ||
+          !mg.rps ||
+          mg.rps.currentRound.roundNum !== roundNum ||
+          mg.rps.currentRound.resolved
+        ) {
+          return;
+        }
+        for (const pid of mg.participantIds) {
+          if (!mg.rps.currentRound.choices[pid]) {
+            mg.rps.currentRound.choices[pid] = pickRandom(rpsChoices);
+            mg.statusText[pid] = 'Auto-Pick ⚡';
+          }
+        }
+        this.checkRPSRound();
+        this.broadcastState();
+      }, roundDurationMs + 350)
+    );
+  }
+
   private checkRPSRound() {
     const st = this.stateData!;
     const mg = st.miniGame;
     if (!mg?.rps) return;
     const round = mg.rps.currentRound;
+    if (round.resolved) return;
     if (!mg.participantIds.every((id) => round.choices[id])) return;
 
+    for (const t of this.quickDrawTimers) clearTimeout(t);
+    this.quickDrawTimers = [];
+
     round.resolved = true;
-    const beats: Record<string, string> = { rock: 'scissors', scissors: 'paper', paper: 'rock' };
+    // Elf rides Reindeer -> Reindeer eats Candy Cane -> Candy Cane sugar-crashes Elf!
+    const beats: Record<RPSChoice, RPSChoice> = {
+      elf: 'deer',
+      deer: 'candy',
+      candy: 'elf',
+    };
     const roundPoints: Record<string, number> = {};
     mg.participantIds.forEach((id) => (roundPoints[id] = 0));
+
+    let winChoice: RPSChoice | null = null;
+    let loseChoice: RPSChoice | null = null;
 
     for (const a of mg.participantIds) {
       for (const b of mg.participantIds) {
         if (a === b) continue;
-        if (beats[round.choices[a]] === round.choices[b]) {
+        const ca = round.choices[a];
+        const cb = round.choices[b];
+        if (beats[ca] === cb) {
           roundPoints[a] += 1;
+          winChoice = ca;
+          loseChoice = cb;
         }
       }
     }
     const maxPts = Math.max(...Object.values(roundPoints));
     const winners = maxPts > 0 ? mg.participantIds.filter((id) => roundPoints[id] === maxPts) : [];
     round.roundWinners = winners;
+    round.winningChoice = winners.length > 0 ? winChoice : null;
+    round.losingChoice = winners.length > 0 ? loseChoice : null;
+
     winners.forEach((w) => {
       mg.rps!.wins[w] = (mg.rps!.wins[w] || 0) + 1;
       mg.scores[w] = mg.rps!.wins[w];
     });
+    mg.participantIds.forEach((id) => {
+      const wCount = mg.rps!.wins[id] || 0;
+      mg.statusText[id] = `${wCount}/${mg.rps!.targetWins} Wins`;
+    });
 
     const champ = mg.participantIds.find((id) => mg.rps!.wins[id] >= mg.rps!.targetWins);
+    const holdMs = winners.length > 0 ? 3200 : 2400;
+
     if (champ) {
-      setTimeout(() => this.resolveMiniGame(champ), 1200);
+      this.quickDrawTimers.push(
+        setTimeout(() => {
+          if (st.phase !== 'minigame' || st.miniGame !== mg) return;
+          this.resolveMiniGame(champ);
+        }, holdMs)
+      );
       return;
     }
 
-    // Start next RPS round after 1.3s pause
-    setTimeout(() => {
-      if (st.phase !== 'minigame' || !st.miniGame?.rps) return;
-      st.miniGame.rps.currentRound = {
-        roundNum: st.miniGame.rps.currentRound.roundNum + 1,
-        choices: {},
-        resolved: false,
-        roundWinners: [],
-      };
-      // Bots pick next round
-      for (const pid of st.miniGame.participantIds) {
-        if (st.players[pid]?.isBot) {
-          st.miniGame.rps.currentRound.choices[pid] = pickRandom(['rock', 'paper', 'scissors']);
+    // Launch next round after letting everyone enjoy the 3D victory / clash animation!
+    const completedRoundNum = round.roundNum;
+    this.quickDrawTimers.push(
+      setTimeout(() => {
+        if (st.phase !== 'minigame' || st.miniGame !== mg || !mg.rps) return;
+        this.beginRPSRound(mg, completedRoundNum + 1);
+      }, holdMs)
+    );
+  }
+
+  // ===================== THE FUNNIEST ELF (5 QUESTIONS × 20S -> VOICE READOUT -> 10S ANONYMOUS VOTE @ +100 PTS) =====================
+
+  private shuffleDistinctOrder(ids: string[], prevOrder: string[]): string[] {
+    if (ids.length <= 1) return [...ids];
+    let best = shuffleArray([...ids]);
+    for (let attempt = 0; attempt < 16; attempt++) {
+      const candidate = shuffleArray([...ids]);
+      const identical =
+        prevOrder.length === candidate.length &&
+        candidate.every((id, idx) => id === prevOrder[idx]);
+      const sameLead = prevOrder.length > 0 && candidate[0] === prevOrder[0];
+      if (!identical && (ids.length < 3 || !sameLead)) {
+        return candidate;
+      }
+      if (!identical) {
+        best = candidate;
+      }
+    }
+    return best;
+  }
+
+  private beginFunniestElfFlow(mg: MiniGameState) {
+    const st = this.stateData!;
+    const elf = mg.funniestElf;
+    if (!elf) return;
+
+    for (const t of this.quickDrawTimers) clearTimeout(t);
+    this.quickDrawTimers = [];
+
+    const totalQ = elf.questions.length;
+    elf.phase = 'answering';
+    elf.phaseDurationMs = 30000;
+    elf.scoreboardOrder = this.shuffleDistinctOrder(mg.participantIds, elf.scoreboardOrder);
+    mg.participantIds.forEach((id) => {
+      elf.answersByPlayer[id] = elf.answersByPlayer[id] || Array(totalQ).fill('');
+      elf.answeredCounts[id] = elf.answeredCounts[id] || 0;
+      mg.statusText[id] = `Answered 0/${totalQ}`;
+    });
+    this.broadcastState();
+
+    const botQuipPool = shuffleArray([
+      'Three raccoons in a trench coat',
+      'Grandma’s radioactive 1997 fruitcake',
+      'Reindeer unionized for extra carrots',
+      'Santa got stuck in the Wi-Fi router',
+      'Forty-seven tangled extension cords',
+      'An IOU written on wrapping paper',
+      'Eggnog with way too much nutmeg',
+      'Socks that aggressively itch on contact',
+      'Blitzen’s secret TikTok dance account',
+      'A singing bass fish that never turns off',
+      'Leftover Thanksgiving turkey in tinsel',
+      'Mrs. Claus’s browser history',
+      'Glitter that stays in the carpet until July',
+      'A regifted candle from three Christmases ago',
+      'Rudolph charging overtime for foglights',
+      'Buddy the Elf’s maple syrup stash',
+      'Coal disguised as artisanal bath bombs',
+      'Uncle Bob asleep on the inflatable snowman',
+      'Two batteries short of what the toy needs',
+      'A gingerbread house condemned by inspectors',
+      'Mariah Carey thawing out in October',
+      'Five pounds of mystery fudge',
+      'A mall Santa on his third espresso',
+      'Wrapping paper cut with kitchen tongs',
+    ]);
+
+    let quipCursor = 0;
+    const botParticipants = mg.participantIds.filter((id) => st.players[id]?.isBot);
+    for (const botId of botParticipants) {
+      const botOrder = elf.playerQuestionOrders[botId] || [0, 1, 2, 3, 4];
+      for (let step = 0; step < totalQ; step++) {
+        const canonicalQIdx = botOrder[step] ?? step;
+        const answerText = botQuipPool[quipCursor++ % botQuipPool.length];
+        const stepDelay = (step + 1) * (2400 + Math.floor(Math.random() * 950));
+        this.quickDrawTimers.push(
+          setTimeout(() => {
+            if (
+              st.phase !== 'minigame' ||
+              st.miniGame !== mg ||
+              !mg.funniestElf ||
+              mg.funniestElf.phase !== 'answering'
+            ) {
+              return;
+            }
+            const curDone = mg.funniestElf.answeredCounts[botId] || 0;
+            if (curDone >= totalQ) return;
+            const arr = [...(mg.funniestElf.answersByPlayer[botId] || Array(totalQ).fill(''))];
+            arr[canonicalQIdx] = answerText;
+            mg.funniestElf.answersByPlayer[botId] = arr;
+            const nextDone = curDone + 1;
+            mg.funniestElf.answeredCounts[botId] = nextDone;
+            mg.statusText[botId] =
+              nextDone >= totalQ ? 'All 5 Done! ✓' : `Answered ${nextDone}/${totalQ}`;
+            if (nextDone >= totalQ) {
+              mg.finished[botId] = true;
+            }
+            if (
+              mg.participantIds.every(
+                (id) => (mg.funniestElf!.answeredCounts[id] || 0) >= totalQ
+              )
+            ) {
+              this.beginFunniestElfQuestionReadout(mg, 0);
+            } else {
+              this.broadcastState();
+            }
+          }, stepDelay)
+        );
+      }
+    }
+
+    // Safety ceiling (5 * 30s + 4s mobile transit grace = 154s) in case a phone drops offline mid-round
+    this.quickDrawTimers.push(
+      setTimeout(() => {
+        if (
+          st.phase !== 'minigame' ||
+          st.miniGame !== mg ||
+          !mg.funniestElf ||
+          mg.funniestElf.phase !== 'answering'
+        ) {
+          return;
+        }
+        this.beginFunniestElfQuestionReadout(mg, 0);
+      }, 154000)
+    );
+  }
+
+  private castFunniestElfBotVotes(mg: MiniGameState) {
+    const st = this.stateData!;
+    const elf = mg.funniestElf;
+    if (!elf) return;
+    for (const pid of st.seatOrder) {
+      if (st.players[pid]?.isBot && !elf.currentVotes[pid]) {
+        const choices = mg.participantIds.filter((id) => id !== pid);
+        elf.currentVotes[pid] = pickRandom(choices.length > 0 ? choices : mg.participantIds);
+      }
+    }
+  }
+
+  private beginFunniestElfQuestionReadout(mg: MiniGameState, qIdx: number) {
+    const st = this.stateData!;
+    const elf = mg.funniestElf;
+    if (!elf) return;
+
+    for (const t of this.quickDrawTimers) clearTimeout(t);
+    this.quickDrawTimers = [];
+
+    const totalQ = elf.questions.length;
+    const fallbacks = [
+      'Caught eating Santa’s cookies!',
+      'Tangled in 300 fairy lights!',
+      'Hiding in the wrapping paper!',
+      'Blaming it on Rudolph!',
+      'Bribed with hot cocoa!',
+    ];
+    for (const pid of mg.participantIds) {
+      const arr = [...(elf.answersByPlayer[pid] || [])];
+      for (let i = 0; i < totalQ; i++) {
+        if (!arr[i] || !arr[i].trim()) {
+          arr[i] = fallbacks[(i + pid.length) % fallbacks.length];
         }
       }
-      this.broadcastState();
-    }, 1300);
+      elf.answersByPlayer[pid] = arr;
+      elf.answeredCounts[pid] = totalQ;
+      mg.finished[pid] = true;
+    }
+
+    // Freshly randomize BOTH the anonymous answer card order AND the displayed people order every round!
+    elf.phase = 'reading-question';
+    elf.currentVoteQuestionIdx = qIdx;
+    elf.currentVoteOrder = this.shuffleDistinctOrder(mg.participantIds, elf.currentVoteOrder);
+    elf.scoreboardOrder = this.shuffleDistinctOrder(mg.participantIds, elf.scoreboardOrder);
+    elf.currentVotes = {};
+    elf.lastQuestionVoteCounts = {};
+
+    const questionText = elf.questions[qIdx] || '';
+    const catalogIdx = elf.promptIndices?.[qIdx] ?? 0;
+    const qNumClip = `elf-qnum-${qIdx + 1}`;
+    const qVoiceClip = `elf-q-${catalogIdx}`;
+    // Spoken readout duration (`Question X!` + prompt sentence + 0.45s breath before opening the 10s vote timer)
+    const readoutMs = Math.max(3900, Math.min(5800, 1750 + questionText.length * 52));
+    elf.phaseDurationMs = readoutMs;
+    mg.endsAt = Date.now() + 300000;
+
+    this.saySanta(`Question ${qIdx + 1}! ${questionText}`, 'jolly', [qNumClip, qVoiceClip]);
+    this.broadcastState();
+
+    this.quickDrawTimers.push(
+      setTimeout(() => {
+        if (
+          st.phase !== 'minigame' ||
+          st.miniGame !== mg ||
+          !mg.funniestElf ||
+          mg.funniestElf.phase !== 'reading-question' ||
+          mg.funniestElf.currentVoteQuestionIdx !== qIdx
+        ) {
+          return;
+        }
+        this.openFunniestElfVotingWindow(mg, qIdx);
+      }, readoutMs)
+    );
+  }
+
+  private openFunniestElfVotingWindow(mg: MiniGameState, qIdx: number) {
+    const st = this.stateData!;
+    const elf = mg.funniestElf;
+    if (!elf) return;
+
+    for (const t of this.quickDrawTimers) clearTimeout(t);
+    this.quickDrawTimers = [];
+
+    // Voice line finished -> Unlock everyone's voting + start the 20-second pick timer!
+    elf.phase = 'voting-question';
+    elf.currentVoteQuestionIdx = qIdx;
+    elf.phaseDurationMs = 20000;
+    mg.endsAt = Date.now() + 300000;
+
+    if (qIdx === 0) {
+      this.saySanta(
+        'Twenty seconds on the clock — vote for the funniest answer now!',
+        'jolly',
+        ['elf-vote-now']
+      );
+    }
+
+    this.broadcastState();
+
+    // Bots cast non-self votes after 1.1s
+    this.quickDrawTimers.push(
+      setTimeout(() => {
+        if (
+          st.phase !== 'minigame' ||
+          st.miniGame !== mg ||
+          !mg.funniestElf ||
+          mg.funniestElf.phase !== 'voting-question' ||
+          mg.funniestElf.currentVoteQuestionIdx !== qIdx
+        ) {
+          return;
+        }
+        this.castFunniestElfBotVotes(mg);
+        const humanVoters = st.seatOrder.filter(
+          (id) => st.players[id] && !st.players[id].isBot && st.players[id].connected
+        );
+        if (humanVoters.length === 0 || humanVoters.every((id) => Boolean(elf.currentVotes[id]))) {
+          this.tallyFunniestElfQuestion(mg);
+        } else {
+          this.broadcastState();
+        }
+      }, 1100)
+    );
+
+    // Exact 20-second voting timer (+350ms mobile transit buffer)
+    this.quickDrawTimers.push(
+      setTimeout(() => {
+        if (
+          st.phase !== 'minigame' ||
+          st.miniGame !== mg ||
+          !mg.funniestElf ||
+          mg.funniestElf.phase !== 'voting-question' ||
+          mg.funniestElf.currentVoteQuestionIdx !== qIdx
+        ) {
+          return;
+        }
+        this.castFunniestElfBotVotes(mg);
+        this.tallyFunniestElfQuestion(mg);
+      }, 20350)
+    );
+  }
+
+  private tallyFunniestElfQuestion(mg: MiniGameState) {
+    const st = this.stateData!;
+    const elf = mg.funniestElf;
+    if (!elf || elf.phase !== 'voting-question') return;
+
+    for (const t of this.quickDrawTimers) clearTimeout(t);
+    this.quickDrawTimers = [];
+
+    const completedIdx = elf.currentVoteQuestionIdx;
+    const voteCounts: Record<string, number> = {};
+    mg.participantIds.forEach((pid) => {
+      voteCounts[pid] = 0;
+    });
+    Object.values(elf.currentVotes).forEach((targetId) => {
+      if (voteCounts[targetId] !== undefined) {
+        voteCounts[targetId] += 1;
+      }
+    });
+
+    const prevScores: Record<string, number> = {};
+    elf.lastQuestionVoteCounts = voteCounts;
+    for (const pid of mg.participantIds) {
+      const before = mg.scores[pid] || 0;
+      prevScores[pid] = before;
+      const earned = (voteCounts[pid] || 0) * 100;
+      mg.scores[pid] = before + earned;
+      mg.statusText[pid] = `${mg.scores[pid]} pts`;
+    }
+    elf.previousScores = prevScores;
+
+    // Re-shuffle scoreboard display order on tally so seat positions never correlate with cards
+    elf.scoreboardOrder = this.shuffleDistinctOrder(mg.participantIds, elf.scoreboardOrder);
+    elf.phase = 'tally-question';
+    elf.phaseDurationMs = 4500;
+    this.broadcastState();
+
+    this.quickDrawTimers.push(
+      setTimeout(() => {
+        if (st.phase !== 'minigame' || st.miniGame !== mg || !mg.funniestElf) return;
+        const nextIdx = completedIdx + 1;
+        if (nextIdx < elf.questions.length) {
+          this.beginFunniestElfQuestionReadout(mg, nextIdx);
+        } else {
+          const maxScore = Math.max(...mg.participantIds.map((id) => mg.scores[id] ?? 0));
+          const leaders = mg.participantIds.filter((id) => (mg.scores[id] ?? 0) === maxScore);
+          this.resolveMiniGame(pickRandom(leaders));
+        }
+      }, 4500)
+    );
+  }
+
+  private castBotVotesIfNeeded(mg: MiniGameState) {
+    const st = this.stateData!;
+    for (const pid of st.seatOrder) {
+      if (st.players[pid]?.isBot && !mg.votes[pid]) {
+        const choices = mg.participantIds.filter((id) => id !== pid);
+        mg.votes[pid] = pickRandom(choices.length > 0 ? choices : mg.participantIds);
+      }
+    }
   }
 
   private enterVotingStage() {
@@ -2598,24 +4214,35 @@ export class GameRoom extends DurableObject {
     const mg = st.miniGame;
     if (!mg || mg.stage === 'voting') return;
     mg.stage = 'voting';
-    mg.endsAt = Date.now() + 20000;
+    // Shuffled anonymous display order ("Drawing 1" / "Lyric 1"...)!
+    // In Arcade Draw It & Carol Mashup, wait until everyone picks their favorite besides theirs; in Party Mode, 15s timer!
+    const isUntimedArcadeGallery = Boolean(
+      st.practiceMode && (mg.gameId === 'drawing-challenge' || mg.gameId === 'carol-mashup')
+    );
+    mg.votingOrder = shuffleArray([...mg.participantIds]);
+    mg.votingDurationMs = isUntimedArcadeGallery ? 0 : 15000;
+    mg.endsAt = Date.now() + (isUntimedArcadeGallery ? 300000 : 15000);
     this.saySanta(
-      'Time is up! Everybody look at the TV and vote for the winner on your phone!',
+      isUntimedArcadeGallery
+        ? mg.gameId === 'carol-mashup'
+          ? 'Time is up! Pick your favorite holiday lyric on your screen to crown the winner!'
+          : 'Time is up! Pick your favorite drawing on your screen to crown the winner!'
+        : 'Time is up! Everybody look at the TV and vote for the winner on your phone!',
       'jolly',
       ['mg-vote']
     );
 
-    // Bots cast votes after 1.5s
+    // Bots cast votes after 1.2s
     setTimeout(() => {
       if (st.phase !== 'minigame' || !st.miniGame || st.miniGame.stage !== 'voting') return;
-      for (const pid of st.seatOrder) {
-        if (st.players[pid]?.isBot && !st.miniGame.votes[pid]) {
-          const choices = st.miniGame.participantIds.filter((id) => id !== pid);
-          st.miniGame.votes[pid] = pickRandom(choices.length > 0 ? choices : st.miniGame.participantIds);
-        }
+      this.castBotVotesIfNeeded(st.miniGame);
+      const humanVoters = st.seatOrder.filter((id) => !st.players[id].isBot && st.players[id].connected);
+      if (humanVoters.length === 0 || humanVoters.every((id) => st.miniGame!.votes[id])) {
+        this.resolveMiniGame();
+      } else {
+        this.broadcastState();
       }
-      this.broadcastState();
-    }, 1500);
+    }, 1200);
   }
 
   // ===================== PASS THE PHONE / DEFUSE EXPLOSION =====================
@@ -2815,6 +4442,7 @@ export class GameRoom extends DurableObject {
 
     if (!winnerId) {
       if (mg.stage === 'voting') {
+        this.castBotVotesIfNeeded(mg);
         const tally: Record<string, number> = {};
         mg.participantIds.forEach((id) => (tally[id] = 0));
         Object.values(mg.votes).forEach((target) => {
@@ -2836,27 +4464,6 @@ export class GameRoom extends DurableObject {
           );
           winnerId = sorted[0];
         }
-      } else if (mg.gameId === 'holiday-trivia' && mg.triviaQuestion) {
-        const q = mg.triviaQuestion;
-        const answers = mg.triviaAnswers || {};
-        if (q.type === 'mc') {
-          const correct = mg.participantIds.filter((id) => answers[id] === q.correctIndex);
-          correct.forEach((id) => (mg.scores[id] = 100));
-          winnerId = correct.length > 0 ? pickRandom(correct) : pickRandom(mg.participantIds);
-        } else {
-          const target = q.correctNumber || 100;
-          const under = mg.participantIds.filter((id) => answers[id] !== undefined && answers[id] <= target);
-          if (under.length > 0) {
-            under.sort((a, b) => target - answers[a] - (target - answers[b]));
-            winnerId = under[0];
-          } else {
-            const sorted = [...mg.participantIds].sort(
-              (a, b) => Math.abs(target - (answers[a] ?? 99999)) - Math.abs(target - (answers[b] ?? 99999))
-            );
-            winnerId = sorted[0];
-          }
-          mg.participantIds.forEach((id) => (mg.scores[id] = answers[id] ?? 0));
-        }
       } else {
         // Highest score among non-eliminated (or highest overall)
         const alive = mg.participantIds.filter((id) => !mg.eliminated[id]);
@@ -2867,7 +4474,21 @@ export class GameRoom extends DurableObject {
       }
     }
 
-    const isOverlayDuel = mg.gameId === 'quick-draw' || mg.gameId === 'present-stacker';
+    const isOverlayDuel =
+      mg.gameId === 'santa-toss' ||
+      mg.gameId === 'quick-draw' ||
+      mg.gameId === 'present-stacker' ||
+      mg.gameId === 'elf-assembly' ||
+      mg.gameId === 'shake-off' ||
+      mg.gameId === 'snowball-sniper' ||
+      mg.gameId === 'drawing-challenge' ||
+      mg.gameId === 'carol-mashup' ||
+      mg.gameId === 'holiday-trivia' ||
+      mg.gameId === 'sleigh-slalom' ||
+      mg.gameId === 'majority-rules' ||
+      mg.gameId === 'pass-defuse' ||
+      mg.gameId === 'naughty-memory' ||
+      mg.gameId === 'rps';
     const resultsHoldMs = isOverlayDuel ? 10000 : 2400;
 
     mg.stage = 'results';
@@ -2905,6 +4526,7 @@ export class GameRoom extends DurableObject {
       st.phase = 'reward';
       st.reward = {
         mode: mg.mode,
+        gameId: mg.gameId,
         winnerId: winnerId!,
         participantIds: [...mg.participantIds],
         resolved: false,
@@ -2927,14 +4549,16 @@ export class GameRoom extends DurableObject {
             }
             winner.roundLocked = true;
           } else {
-            if (others.length >= 2 && Math.random() > 0.5) {
-              swapPlayerGifts(st, others[0], others[1]);
-              this.triggerSwapAnim([[others[0], others[1]]], `${winner.name} forced a swap!`);
-              st.reward.summary = `${winner.name} forced ${st.players[others[0]].name} & ${st.players[others[1]].name} to swap gifts!`;
-            } else if (others[0]) {
-              swapPlayerGifts(st, winner.id, others[0]);
-              this.triggerSwapAnim([[winner.id, others[0]]], `${winner.name} stole ${st.players[others[0]].name}'s gift!`);
-              st.reward.summary = `${winner.name} STOLE ${st.players[others[0]].name}'s gift!`;
+            const unlockedRoomTargets = st.seatOrder.filter(
+              (id) => id !== winner.id && st.players[id] && !isPlayerLocked(st.players[id])
+            );
+            if (unlockedRoomTargets.length > 0 && Math.random() > 0.25) {
+              const victimId = pickRandom(unlockedRoomTargets);
+              swapPlayerGifts(st, winner.id, victimId);
+              this.triggerSwapAnim([[winner.id, victimId]], `${winner.name} stole ${st.players[victimId].name}'s gift!`);
+              st.reward.summary = `${winner.name} STOLE ${st.players[victimId].name}'s gift!`;
+            } else {
+              st.reward.summary = `${winner.name} KEPT their current gift!`;
             }
           }
           st.reward.resolved = true;
@@ -2963,21 +4587,136 @@ export class GameRoom extends DurableObject {
       'Grandma’s secret spiked eggnog recipe',
       'a sweater so itchy it’s illegal',
     ];
+    const botCarolLyrics = [
+      'eating all the cookies before the kids wake up',
+      'slipping on icy stairs holding three plates of fudge',
+      'hiding from relatives in the coat closet with eggnog',
+      'regifting Aunt Linda’s haunted porcelain fruitcake',
+      'tangled head-to-toe in 400 blinking fairy lights',
+      'arguing over who gets the last cinnamon roll',
+      'riding a runaway Roomba through the wrapping paper',
+      'pretending socks were at the very top of my wish list',
+    ];
 
     if (mg.gameId === 'rps') {
-      setTimeout(() => {
-        if (st.phase !== 'minigame' || !st.miniGame?.rps) return;
-        for (const pid of botParticipants) {
-          st.miniGame.rps.currentRound.choices[pid] = pickRandom(['rock', 'paper', 'scissors']);
-        }
-        this.checkRPSRound();
-        this.broadcastState();
-      }, 1400);
+      // Handled per-round inside beginRPSRound
       return;
     }
 
     if (mg.gameId === 'quick-draw') {
       // Handled inside beginMiniGameCountdown
+      return;
+    }
+
+    if (mg.gameId === 'santa-toss') {
+      // Progressive 30s Present Toss bot simulation (streak-aware +1 / +2 / +3 scoring!)
+      for (const botId of botParticipants) {
+        let botPts = 0;
+        let botStreak = 0;
+        const accuracy = 0.56 + Math.random() * 0.24; // ~56%–80% chimney make rate
+        for (let step = 1; step <= 16; step++) {
+          this.quickDrawTimers.push(
+            setTimeout(() => {
+              if (st.phase !== 'minigame' || st.miniGame !== mg || mg.stage !== 'playing') return;
+              if (Math.random() < accuracy) {
+                botStreak += 1;
+                botPts += botStreak >= 5 ? 3 : botStreak >= 2 ? 2 : 1;
+              } else {
+                botStreak = 0;
+              }
+              mg.scores[botId] = botPts;
+              mg.statusText[botId] =
+                botStreak >= 2 ? `${botPts} pts (🔥${botStreak}x)` : `${botPts} pts`;
+              this.broadcastState();
+            }, step * 1750 + Math.floor(Math.random() * 280))
+          );
+        }
+      }
+      return;
+    }
+
+    if (mg.gameId === 'snowball-sniper') {
+      // Progressive 30s Snowball Sniper bot simulation (1-4 monsters -> final 5s 14-window blitz!)
+      for (const botId of botParticipants) {
+        let botPts = 0;
+        let hits = 0;
+        const skill = 0.68 + Math.random() * 0.25;
+        for (let step = 1; step <= 18; step++) {
+          this.quickDrawTimers.push(
+            setTimeout(() => {
+              if (st.phase !== 'minigame' || st.miniGame !== mg || mg.stage !== 'playing') return;
+              const isBlitz = step >= 15; // Final 5s (monsters respawn after 1s!)
+              if (isBlitz) {
+                const blitzHits = Math.random() < skill ? 3 : 2;
+                botPts += blitzHits * 5;
+                hits += blitzHits;
+              } else {
+                const roll = Math.random();
+                if (roll < 0.14) {
+                  botPts -= 2; // Friendly fire!
+                } else if (roll < 0.14 + skill * 0.75) {
+                  botPts += 5;
+                  hits += 1;
+                }
+              }
+              mg.scores[botId] = botPts;
+              mg.statusText[botId] = `${botPts} pts (${hits} 👹)`;
+              this.broadcastState();
+            }, step * 1600 + Math.floor(Math.random() * 260))
+          );
+        }
+      }
+      return;
+    }
+
+    if (mg.gameId === 'shake-off') {
+      // Progressive 15s side-to-side bell-shaking simulation so TV lead swaps dynamically!
+      for (const botId of botParticipants) {
+        let rings = 0;
+        const baseTempo = 0.72 + Math.random() * 0.42; // Varied bot vigor (~42-68 rings over 15s)
+        for (let step = 1; step <= 32; step++) {
+          this.quickDrawTimers.push(
+            setTimeout(() => {
+              if (st.phase !== 'minigame' || st.miniGame !== mg || mg.stage !== 'playing') return;
+              const burst = Math.random() < 0.3 ? 3 : Math.random() < 0.75 ? 2 : 1;
+              rings += Math.max(1, Math.round(burst * baseTempo));
+              mg.scores[botId] = rings;
+              mg.statusText[botId] = `${rings} rings 🔔`;
+              this.broadcastState();
+            }, step * 440 + Math.floor(Math.random() * 140))
+          );
+        }
+      }
+      return;
+    }
+
+    if (mg.gameId === 'elf-assembly') {
+      // Progressive 30s conveyor sorting simulation for bots (calm start -> frantic mayhem!)
+      for (const botId of botParticipants) {
+        let botPts = 0;
+        let matched = 0;
+        let dudHits = 0;
+        for (let step = 1; step <= 14; step++) {
+          this.quickDrawTimers.push(
+            setTimeout(() => {
+              if (st.phase !== 'minigame' || st.miniGame !== mg || mg.stage !== 'playing') return;
+              const inMayhem = step >= 10;
+              const roll = Math.random();
+              if (inMayhem && roll < 0.24) {
+                botPts -= 1;
+                dudHits += 1;
+              } else if (roll < (inMayhem ? 0.86 : 0.78)) {
+                const gain = inMayhem && Math.random() < 0.45 ? 2 : 1;
+                botPts += gain;
+                matched += gain;
+              }
+              mg.scores[botId] = botPts;
+              mg.statusText[botId] = `${botPts} pts (${matched} ✓${dudHits > 0 ? ` · ${dudHits} 💣` : ''})`;
+              this.broadcastState();
+            }, step * 2050 + Math.floor(Math.random() * 380))
+          );
+        }
+      }
       return;
     }
 
@@ -3009,18 +4748,93 @@ export class GameRoom extends DurableObject {
       return;
     }
 
-    if (mg.gameId === 'pass-defuse' && mg.defuse && st.players[mg.defuse.holderId]?.isBot) {
-      this.botTimer = setTimeout(() => {
-        if (st.phase !== 'minigame' || !st.miniGame?.defuse || st.miniGame.defuse.defused !== null) return;
-        const wire = Math.random() > 0.4 ? st.miniGame.defuse.correctWireIndex : (st.miniGame.defuse.correctWireIndex + 1) % 3;
-        st.miniGame.defuse.cutWireIndex = wire;
-        if (wire === st.miniGame.defuse.correctWireIndex) {
-          st.miniGame.defuse.defused = true;
-          this.resolveMiniGame(st.miniGame.defuse.holderId);
-        } else {
-          this.triggerDefuseExplosion();
+    if (mg.gameId === 'pass-defuse' && mg.reindeerRace) {
+      // Dynamic Reindeer Derby bot racing simulation (varied bursts & lead swaps!)
+      const race = mg.reindeerRace;
+      for (const botId of botParticipants) {
+        let botCount = 0;
+        const baseIntervalMs = 510 + Math.floor(Math.random() * 165);
+        const scheduleNextBotTap = (delayMs: number) => {
+          this.quickDrawTimers.push(
+            setTimeout(() => {
+              if (
+                st.phase !== 'minigame' ||
+                st.miniGame !== mg ||
+                mg.stage !== 'playing' ||
+                !mg.reindeerRace ||
+                Object.values(mg.finished).some(Boolean)
+              ) {
+                return;
+              }
+              botCount = Math.min(race.targetPresses, botCount + 1);
+              race.progress[botId] = botCount;
+              mg.scores[botId] = botCount;
+              mg.statusText[botId] = 'Racing…';
+
+              if (botCount >= race.targetPresses) {
+                mg.finished[botId] = true;
+                race.finishTimesMs[botId] = Math.max(1000, Date.now() - mg.startedAt);
+                mg.statusText[botId] = '🏁 Finished 1st!';
+                this.broadcastState();
+                this.quickDrawTimers.push(
+                  setTimeout(() => {
+                    if (st.phase !== 'minigame' || st.miniGame !== mg || mg.stage === 'results') {
+                      return;
+                    }
+                    this.resolveMiniGame(botId);
+                  }, 5400)
+                );
+                return;
+              }
+
+              this.broadcastState();
+              const stumbled = Math.random() < 0.09;
+              const burst = !stumbled && Math.random() < 0.28;
+              const nextDelay = stumbled
+                ? baseIntervalMs + 460
+                : burst
+                  ? Math.max(310, baseIntervalMs - 145)
+                  : baseIntervalMs + Math.floor((Math.random() - 0.5) * 140);
+              scheduleNextBotTap(nextDelay);
+            }, delayMs)
+          );
+        };
+        scheduleNextBotTap(420 + Math.floor(Math.random() * 320));
+      }
+      return;
+    }
+
+    if (mg.gameId === 'sleigh-slalom') {
+      // Progressive 30s downhill Snowman Sled Run bot simulation (distance meters + floating gold bells, w/ occasional 70% tree/rock slowdowns!)
+      for (const botId of botParticipants) {
+        let distMeters = 0;
+        let bells = 0;
+        const skill = 0.65 + Math.random() * 0.25;
+        for (let step = 1; step <= 24; step++) {
+          this.quickDrawTimers.push(
+            setTimeout(() => {
+              if (st.phase !== 'minigame' || st.miniGame !== mg || mg.stage !== 'playing') return;
+              const hitObstacle = Math.random() > skill;
+              // Full speed ~32m per 1.2s; hitting a rock/tree slows speed by 70% for 1s!
+              distMeters += hitObstacle
+                ? 11 + Math.floor(Math.random() * 6)
+                : 28 + Math.floor(Math.random() * 9);
+              if (!hitObstacle && Math.random() < 0.48) {
+                bells += 1;
+              }
+              const totalPts = distMeters + bells * 35;
+              mg.scores[botId] = totalPts;
+              mg.statusText[botId] = `${distMeters}m · 🔔 ${bells}`;
+              this.broadcastState();
+            }, step * 1200 + Math.floor(Math.random() * 180))
+          );
         }
-      }, 5000);
+      }
+      return;
+    }
+
+    if (mg.gameId === 'holiday-trivia' || mg.gameId === 'majority-rules') {
+      // Handled per-round inside beginTriviaRound / beginFunniestElfFlow
       return;
     }
 
@@ -3029,7 +4843,11 @@ export class GameRoom extends DurableObject {
       const delay = 2200 + Math.floor(Math.random() * 4500);
       setTimeout(() => {
         if (st.phase !== 'minigame' || st.miniGame !== mg || mg.stage !== 'playing') return;
-        if (mg.gameId === 'carol-mashup' || mg.gameId === 'majority-rules') {
+        if (mg.gameId === 'carol-mashup') {
+          mg.submissions[pid] = pickRandom(botCarolLyrics);
+          mg.finished[pid] = true;
+          if (mg.participantIds.every((id) => mg.finished[id])) this.enterVotingStage();
+        } else if (mg.gameId === 'majority-rules') {
           mg.submissions[pid] = pickRandom(botQuips);
           mg.finished[pid] = true;
           if (mg.participantIds.every((id) => mg.finished[id])) this.enterVotingStage();
@@ -3039,19 +4857,6 @@ export class GameRoom extends DurableObject {
           if (mg.participantIds.every((id) => mg.finished[id])) this.enterVotingStage();
         } else if (mg.gameId === 'naughty-pitch' || mg.gameId === 'grinch-bluff') {
           mg.finished[pid] = true;
-        } else if (mg.gameId === 'holiday-trivia' && mg.triviaQuestion) {
-          mg.triviaAnswers = mg.triviaAnswers || {};
-          if (mg.triviaQuestion.type === 'mc') {
-            mg.triviaAnswers[pid] = Math.random() > 0.45 ? (mg.triviaQuestion.correctIndex ?? 0) : Math.floor(Math.random() * 4);
-          } else {
-            const c = mg.triviaQuestion.correctNumber || 100;
-            mg.triviaAnswers[pid] = Math.max(1, Math.round(c * (0.75 + Math.random() * 0.35)));
-          }
-          mg.finished[pid] = true;
-          if (mg.participantIds.every((id) => mg.finished[id])) {
-            this.resolveMiniGame();
-            return;
-          }
         } else if (mg.gameId === 'stop-clock') {
           mg.scores[pid] = Number((8.6 + Math.random() * 1.9).toFixed(2));
           mg.statusText[pid] = `${mg.scores[pid].toFixed(2)}s`;

@@ -57,9 +57,9 @@ export const SANTA_STATIC_CLIPS: Record<string, string> = {
   'announce-brawl': 'Group Brawl alert! Seven seconds on the clock! Play a Bonus Card now if you dare!',
   'card-group-avoid': 'activated Group Avoid and is safe from Group Brawls for two turns!',
   'card-add-player': 'played Add Player! Someone else just got dragged into the showdown!',
+  'card-join-game': 'played Join Game and jumped right into the showdown!',
   'card-reroll': 'played Re-Roll! Switching to a brand new mini-game!',
   'card-pick-game': 'used Pick the Game! Get ready for their hand-picked showdown!',
-  'card-saboteur': 'unleashed The Saboteur! Watch out for five seconds of chaos!',
   'mg-go': 'Ready, set, go! Mini-game underway!',
   'mg-vote': 'Time is up! Everybody look at the TV and vote for the winner on your phone!',
   'mg-false-start': 'flinched on red! Disqualified!',
@@ -85,6 +85,18 @@ export const SANTA_STATIC_CLIPS: Record<string, string> = {
     'Gift Stacker! Tap Drop to release heavy presents from the moving crane! Hold the glowing white finish line for one and a half seconds, or stack the highest gift in twenty-five seconds to win!',
   'rules-quick-draw':
     'Santa Quick Draw! Hold steady on the red flag, then smash Stop the instant Santa raises the green flag!',
+  'rules-elf-assembly':
+    'Elf Assembly Line! Drag each colored present into its matching chute, and flick black packages off the side before thirty seconds of conveyor mayhem runs out!',
+  'rules-shake-off':
+    'The Shake Off! Shake your phone side to side as fast as you can to ring your Christmas bell! Highest number of rings in fifteen seconds wins!',
+  'rules-snowball-sniper':
+    'Snowball Sniper! Tap the green monsters in the windows for five points, spare the elves and reindeer, and get ready for an all-out monster blitz in the final five seconds!',
+  'rules-drawing-challenge':
+    'Christmas Draw It! Use the six holiday colors to sketch the secret Christmas scene on your phone! When time is up, everyone votes anonymously on the TV to crown the best artist!',
+  'rules-naughty-memory':
+    'Naughty List Memory! Memorize where the candy canes, coal, and nutcrackers are hiding before the lids close! Then place the two target symbols onto every matching box — highest accuracy wins!',
+  'rules-santa-toss':
+    'Present Toss! Swipe toward the glowing green chimney to launch presents across the rooftops! Build a streak for bonus points — highest score wins!',
   'mg-snowball-sniper': 'Snowball Sniper!',
   'mg-elf-assembly': 'Elf Assembly Line!',
   'mg-unwrap-layers': 'Unwrap the Layers!',

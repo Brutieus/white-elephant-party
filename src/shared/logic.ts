@@ -1,4 +1,28 @@
-import type { Player, RoomState, RoundType } from './types';
+import type { MiniGameId, Player, RoomState, RoundType } from './types';
+
+/**
+ * Group-size scaling rules for Christmas Draw It (`drawing-challenge`):
+ * - <= 5 total players in game: strictly 1v1 (2 players)
+ * - 6 total players in game: 3-player game
+ * - > 6 total players in game: 3 or 4-player game (max 4)
+ */
+export function getDrawingPlayerLimits(totalPlayers: number): { min: number; max: number } {
+  if (totalPlayers <= 5) return { min: 2, max: 2 };
+  if (totalPlayers === 6) return { min: 3, max: 3 };
+  return { min: 3, max: 4 };
+}
+
+/**
+ * Maximum participants allowed in a mini-game (enforced on Add Player bonus card + game setup).
+ */
+export function getMaxParticipantsForGame(gameId: MiniGameId, totalPlayers: number): number {
+  if (gameId === 'drawing-challenge') {
+    return getDrawingPlayerLimits(totalPlayers).max;
+  }
+  if (gameId === 'naughty-memory' || gameId === 'rps') return 2;
+  if (gameId === 'shake-off') return Math.max(2, totalPlayers);
+  return Math.min(Math.max(2, totalPlayers), 4);
+}
 
 export function getRoundType(round: number, totalRounds: number): RoundType {
   if (totalRounds <= 1) return 'finale';

@@ -30,6 +30,18 @@ import { FullscreenPrompt, FullscreenToggleButton } from '../components/Fullscre
 import { SantaSpeechBar } from '../components/SantaSpeechBar';
 import { QuickDrawHostOverlay } from '../components/QuickDrawHostOverlay';
 import { StackerHostOverlay } from '../components/StackerHostOverlay';
+import { ElfAssemblyHostOverlay } from '../components/ElfAssemblyHostOverlay';
+import { ShakeOffHostOverlay } from '../components/ShakeOffHostOverlay';
+import { SnowballSniperHostOverlay } from '../components/SnowballSniperHostOverlay';
+import { DrawingHostOverlay } from '../components/DrawingHostOverlay';
+import { CarolMashupHostOverlay } from '../components/CarolMashupHostOverlay';
+import { ChristmasTriviaHostOverlay } from '../components/ChristmasTriviaHostOverlay';
+import { SleighSlalomHostOverlay } from '../components/SleighSlalomHostOverlay';
+import { FunniestElfHostOverlay } from '../components/FunniestElfHostOverlay';
+import { ReindeerRaceHostOverlay } from '../components/ReindeerRaceHostOverlay';
+import { NaughtyMemoryHostOverlay } from '../components/NaughtyMemoryHostOverlay';
+import { PresentTossHostOverlay } from '../components/PresentTossHostOverlay';
+import { RpsHostOverlay } from '../components/RpsHostOverlay';
 import { MiniGameHostView } from '../minigames/MiniGameHostView';
 
 interface HostScreenProps {
@@ -559,12 +571,18 @@ export function HostScreen({ roomCode, onExit }: HostScreenProps) {
       <div className="flex-1 min-h-0 flex gap-4 py-2 overflow-hidden">
         {/* HERO CENTER STAGE — PLAYER CIRCLE PERMANENTLY ANCHORED IN PLACE */}
         <div className="flex-1 min-w-0 h-full relative rounded-3xl glass-card flex items-center justify-center overflow-hidden p-3">
-          {/* Permanently mounted Seating Circle (NEVER bounces or shifts — stays 100% visible during Santa Quick Draw & Gift Stacker!) */}
+          {/* Permanently mounted Seating Circle (NEVER bounces or shifts — stays 100% visible during Santa Quick Draw, Gift Stacker, Elf Assembly Line & The Shake Off!) */}
           <div
             className={`transition-opacity duration-300 ${
               (state.phase === 'minigame' &&
+                state.miniGame?.gameId !== 'santa-toss' &&
                 state.miniGame?.gameId !== 'quick-draw' &&
-                state.miniGame?.gameId !== 'present-stacker') ||
+                state.miniGame?.gameId !== 'present-stacker' &&
+                state.miniGame?.gameId !== 'elf-assembly' &&
+                state.miniGame?.gameId !== 'shake-off' &&
+                state.miniGame?.gameId !== 'snowball-sniper' &&
+                state.miniGame?.gameId !== 'naughty-memory' &&
+                !(state.miniGame?.gameId === 'drawing-challenge' && state.miniGame?.stage === 'playing')) ||
               state.phase === 'big-reveal'
                 ? 'opacity-15 pointer-events-none scale-95'
                 : 'opacity-100'
@@ -654,12 +672,36 @@ export function HostScreen({ roomCode, onExit }: HostScreenProps) {
             )}
           </AnimatePresence>
 
-          {/* Live Mini-Game Arena Overlay (Santa Quick Draw & Gift Stacker overlay cleanly on top of the Party Circle!) */}
+          {/* Live Mini-Game Arena Overlay (Santa Quick Draw, Gift Stacker & Elf Assembly Line overlay cleanly on top of the Party Circle!) */}
           {state.phase === 'minigame' &&
-            (state.miniGame?.gameId === 'quick-draw' ? (
+            (state.miniGame?.gameId === 'santa-toss' ? (
+              <PresentTossHostOverlay state={state} />
+            ) : state.miniGame?.gameId === 'quick-draw' ? (
               <QuickDrawHostOverlay state={state} />
             ) : state.miniGame?.gameId === 'present-stacker' ? (
               <StackerHostOverlay state={state} />
+            ) : state.miniGame?.gameId === 'elf-assembly' ? (
+              <ElfAssemblyHostOverlay state={state} />
+            ) : state.miniGame?.gameId === 'shake-off' ? (
+              <ShakeOffHostOverlay state={state} />
+            ) : state.miniGame?.gameId === 'snowball-sniper' ? (
+              <SnowballSniperHostOverlay state={state} />
+            ) : state.miniGame?.gameId === 'drawing-challenge' ? (
+              <DrawingHostOverlay state={state} />
+            ) : state.miniGame?.gameId === 'carol-mashup' ? (
+              <CarolMashupHostOverlay state={state} />
+            ) : state.miniGame?.gameId === 'holiday-trivia' ? (
+              <ChristmasTriviaHostOverlay state={state} />
+            ) : state.miniGame?.gameId === 'sleigh-slalom' ? (
+              <SleighSlalomHostOverlay state={state} />
+            ) : state.miniGame?.gameId === 'majority-rules' ? (
+              <FunniestElfHostOverlay state={state} />
+            ) : state.miniGame?.gameId === 'pass-defuse' ? (
+              <ReindeerRaceHostOverlay state={state} />
+            ) : state.miniGame?.gameId === 'naughty-memory' ? (
+              <NaughtyMemoryHostOverlay state={state} />
+            ) : state.miniGame?.gameId === 'rps' ? (
+              <RpsHostOverlay state={state} />
             ) : (
               <div className="absolute inset-0 z-30 p-3 flex items-center justify-center overflow-y-auto">
                 <div className="w-full max-w-4xl">
