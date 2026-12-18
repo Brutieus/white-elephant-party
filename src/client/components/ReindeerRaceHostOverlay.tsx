@@ -16,11 +16,15 @@ import {
 
 interface ReindeerRaceHostOverlayProps {
   state: RoomState;
+  managedByShell?: boolean;
 }
 
 const TV_CARD_SCALES = [1.0, 0.9, 0.82, 0.75];
 
-export function ReindeerRaceHostOverlay({ state }: ReindeerRaceHostOverlayProps) {
+export function ReindeerRaceHostOverlay({
+  state,
+  managedByShell = false,
+}: ReindeerRaceHostOverlayProps) {
   const mg = state.miniGame;
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const simRef = useRef<RaceWorldSim | null>(null);
@@ -55,7 +59,7 @@ export function ReindeerRaceHostOverlay({ state }: ReindeerRaceHostOverlayProps)
 
   useEffect(() => {
     if (!mg) return;
-    if (mg.introStage === 'countdown' && mg.introCountdownStep) {
+    if (!managedByShell && mg.introStage === 'countdown' && mg.introCountdownStep) {
       if (mg.introCountdownStep !== prevStepRef.current) {
         prevStepRef.current = mg.introCountdownStep;
         sfx.countdownTick(mg.introCountdownStep === 1);
@@ -65,7 +69,7 @@ export function ReindeerRaceHostOverlay({ state }: ReindeerRaceHostOverlayProps)
       goPlayedRef.current = true;
       sfx.startingGateOpen();
     }
-  }, [mg?.stage, mg?.introStage, mg?.introCountdownStep]);
+  }, [managedByShell, mg?.stage, mg?.introStage, mg?.introCountdownStep]);
 
   const targetPresses = mg?.reindeerRace?.targetPresses || 50;
   const isPlayingStage = Boolean(mg && mg.stage === 'playing' && mg.introStage === 'active');
@@ -84,7 +88,7 @@ export function ReindeerRaceHostOverlay({ state }: ReindeerRaceHostOverlayProps)
 
   useEffect(() => {
     if (mg?.stage !== 'results') return;
-    if (!fanfarePlayedRef.current) {
+    if (!managedByShell && !fanfarePlayedRef.current) {
       fanfarePlayedRef.current = true;
       sfx.fanfare();
     }
@@ -95,7 +99,7 @@ export function ReindeerRaceHostOverlay({ state }: ReindeerRaceHostOverlayProps)
       setResultsRemMs(Math.max(0, totalMs - (performance.now() - startedPerf)));
     }, 120);
     return () => clearInterval(id);
-  }, [mg?.stage, mg?.resultsDurationMs]);
+  }, [managedByShell, mg?.stage, mg?.resultsDurationMs]);
 
   const participantKey = mg ? `${mg.seed}:${mg.participantIds.join(',')}` : '';
 
@@ -318,7 +322,7 @@ export function ReindeerRaceHostOverlay({ state }: ReindeerRaceHostOverlayProps)
 
       {/* Center 3-2-1 Starting Gate Countdown Badge */}
       <AnimatePresence mode="wait">
-        {introStage === 'countdown' && (
+        {!managedByShell && introStage === 'countdown' && (
           <motion.div
             key={`derby-tv-cd-${countdownStep}`}
             initial={{ scale: 1.45, opacity: 0 }}
@@ -336,7 +340,7 @@ export function ReindeerRaceHostOverlay({ state }: ReindeerRaceHostOverlayProps)
 
       {/* End-of-Race Placement Cards Podium (1st Biggest w/ 3D Wreath Over It; 2nd, 3rd, 4th Small Side-by-Side Underneath!) */}
       <AnimatePresence>
-        {isResults && standings.length > 0 && (
+        {!managedByShell && isResults && standings.length > 0 && (
           <motion.div
             key="derby-tv-podium"
             initial={{ opacity: 0, scale: 0.92 }}

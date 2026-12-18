@@ -1,17 +1,18 @@
 export type GamePhase =
   | 'lobby'
   | 'round-intro'
-  | 'bonus-deal'
+  | 'bonus-deal' // @deprecated Legacy shim until Sprint 2/3 client UI cleanup (never emitted by server)
   | 'turn-idle'
   | 'chaos'
   | 'challenge-select'
-  | 'game-announce'
+  | 'game-announce' // @deprecated Legacy shim until Sprint 2/3 client UI cleanup (never emitted by server)
   | 'minigame'
   | 'reward'
   | 'big-reveal';
 
 export type RoundType = 'shuffle' | 'middle' | 'finale';
 
+/** @deprecated Bonus Cards removed in favor of Winner Gift Peeks; kept as type shim until Sprint 2/3 client cleanup */
 export type BonusCardId =
   | 'add-player'
   | 'join-game'
@@ -23,7 +24,7 @@ export type BonusCardId =
 export type ChaosEventId =
   | 'conveyor-belt'
   | 'cross-fire'
-  | 'demographic-pivot'
+  | 'demographic-pivot' // @deprecated Removed from active Chaos pool; kept as type shim until Sprint 2/3 client cleanup
   | 'hot-potato'
   | 'padlock';
 
@@ -60,10 +61,97 @@ export interface Gift {
   originalOwnerId: string;
   originalOwnerName: string;
   clue: string; // 2-word mystery clue e.g. "Heavy & Rattles"
-  secretContents?: string; // Optional private reveal text
+  secretContents?: string; // Stripped from public broadcasts until big-reveal; delivered privately via myPeekedSecrets
   wrapColor: string;
   ribbonColor: string;
   labelNumber: number;
+  stealCount?: number; // Incremented on steals/swaps for Big Reveal superlative
+}
+
+export interface PeekedGiftSecret {
+  giftId: string;
+  labelNumber: number;
+  clue: string;
+  secretContents: string;
+  originalOwnerName: string;
+}
+
+export interface NonBlockingPeekToast {
+  id: number;
+  playerId: string;
+  playerName: string;
+  playerAvatar: string;
+  ts: number;
+}
+
+export type MiniGamePlayMode =
+  | 'classic'
+  | 'bounty-all-play'
+  | 'parallel-pods'
+  | 'spotlight-vote';
+
+export interface MiniGamePod {
+  podId: string;
+  label: string;
+  isMainEvent: boolean;
+  participantIds: string[];
+  winnerId: string | null;
+  finished?: boolean;
+}
+
+export interface RpsPodState {
+  wins: Record<string, number>;
+  currentRound: RPSRound;
+  targetWins: number;
+  winnerId: string | null;
+}
+
+export type BleacherReactionKind = 'snowball' | 'bell' | 'hype';
+
+export interface BleacherReaction {
+  id: number;
+  playerId: string;
+  playerName: string;
+  playerAvatar: string;
+  kind: BleacherReactionKind;
+  ts: number;
+}
+
+export interface PendingHandoff {
+  giveGiftId?: string;
+  giveGiftNumber?: number;
+  giveToId?: string;
+  giveToName?: string;
+  giveToAvatar?: string;
+  receiveGiftId?: string;
+  receiveGiftNumber?: number;
+  receiveFromId?: string;
+  receiveFromName?: string;
+  receiveFromAvatar?: string;
+  kind: 'swap' | 'chain' | 'hold';
+}
+
+export interface PartySuperlatives {
+  mostStolenGift?: {
+    giftId: string;
+    labelNumber: number;
+    clue: string;
+    secretContents: string;
+    stealCount: number;
+    finalOwnerName: string;
+  } | null;
+  miniGameMvp?: {
+    playerId: string;
+    name: string;
+    avatar: string;
+    wins: number;
+  } | null;
+  masterDetective?: {
+    playerId: string;
+    name: string;
+    avatar: string;
+    peeksCount: number;
+  } | null;
 }
 
 export interface Player {
@@ -76,17 +164,27 @@ export interface Player {
   connected: boolean;
   giftId: string;
   // Lock states
-  padlockRoundsLeft: number; // 2-round padlock from Chaos Padlock
-  roundLocked: boolean; // Locked for remainder of round after 1v1 win
-  // Fair-play & power-ups
+  padlockRoundsLeft: number; // 1-2 round padlock from Chaos Padlock
+  roundLocked: boolean; // Locked for remainder of round after winning a targeted duel
+  safeShieldRounds: number; // 1-round Safe Shield awarded when winning a Peek after seeing all gifts
+  // Fair-play, turn bag & hot-seat cooldown
+  activeTurnsTaken: number;
+  lastTargetedTurn: number; // Global turn index when last targeted (enforces 1-turn cooldown)
+  targetedCountThisRound: number; // Caps targeted defenses at 2 per round
   miniGameCount: number;
+  miniGameWins: number;
+  /** @deprecated Bonus cards removed; kept at 0 until Sprint 2/3 client UI cleanup */
   groupAvoidPingsLeft: number;
+  /** @deprecated Bonus cards removed; kept null until Sprint 2/3 client UI cleanup */
   bonusCard: BonusCardId | null;
+  /** @deprecated Bonus cards removed; kept false until Sprint 2/3 client UI cleanup */
   bonusCardUsed: boolean;
-  // Peeking state (private per player)
-  hasPendingPeek: boolean;
+  // Non-blocking Winner Gift Peek economy
+  peeksAvailable: number;
+  peeksUsedCount: number;
+  hasPendingPeek: boolean; // Mirrors peeksAvailable > 0 for backward compatibility
   peekedGiftIds: string[];
-  // Seating helper
+  // Legacy seating helper
   claimedLeftNeighborId?: string;
 }
 
@@ -111,21 +209,23 @@ export interface ChaosState {
   triggeredById: string;
   title: string;
   description: string;
-  // Conveyor Belt
+  // Sleigh-Chain Scramble (formerly Conveyor Belt)
   direction?: 'left' | 'right';
   steps?: number;
   passMap?: Record<string, string>; // playerId -> recipientPlayerId
-  // Cross-Fire
+  subLoops?: string[][]; // Tidy 4-6P closed handoff loops for 8-20P rooms
+  // Mystery Cross-Fire
   pairs?: [string, string][];
   sitOutPlayerId?: string | null;
-  // Demographic Pivot
+  // Demographic Pivot (@deprecated)
   pivotPrompt?: string;
   reportedSwaps?: [string, string][];
-  // Hot Potato
+  // Hot Potato (Circle-Free Chain-Reaction Blast)
   bombHolderId?: string;
   bombHoldSince?: number;
   bombExplodeAt?: number;
   bombExploded?: boolean;
+  passHistory?: string[]; // Ordered recent holders for Chain-Reaction Blast
   blownUpIds?: string[];
   bombSwapPairs?: [string, string][];
   // Padlock
@@ -266,11 +366,20 @@ export interface FunniestElfState {
 
 export interface MiniGameState {
   mode: '1v1' | 'brawl';
+  playMode?: MiniGamePlayMode;
+  attackerId?: string | null;
+  bountyTargetId?: string | null;
   gameId: MiniGameId;
   participantIds: string[];
+  pods?: MiniGamePod[];
+  byePlayerId?: string | null;
   startedAt: number;
   endsAt: number;
   stage: 'intro' | 'playing' | 'voting' | 'results';
+  // First-time 4s TV demo watch lock + Ready Quorum
+  firstPlayLockUntil?: number;
+  firstPlayLockMs?: number;
+  readyQuorumCapAt?: number;
   // Saboteur handicap
   saboteurUserId: string | null;
   saboteurEffect: SaboteurEffect | null;
@@ -279,7 +388,11 @@ export interface MiniGameState {
   scores: Record<string, number>;
   eliminated: Record<string, boolean>;
   finished: Record<string, boolean>;
+  finishTimesMs?: Record<string, number>;
   statusText: Record<string, string>;
+  // Spectator Bleachers & Root For
+  bleachersReactions?: BleacherReaction[];
+  rootingFor?: Record<string, string>; // spectatorPlayerId -> contenderId
   // Game-specific payloads
   seed: number;
   prompt?: string;
@@ -310,12 +423,13 @@ export interface MiniGameState {
   quickDrawGreenAt?: number;
   quickDrawReactionMs?: Record<string, number>;
   resultsDurationMs?: number;
-  // RPS
+  // RPS (Main Event mirrored on `rps`; parallel 2P pods in `rpsPods`)
   rps?: {
     wins: Record<string, number>;
     currentRound: RPSRound;
     targetWins: number;
   };
+  rpsPods?: Record<string, RpsPodState>;
   // Phone Simon
   simon?: {
     currentCommand: SimonCommand | null;
@@ -330,13 +444,26 @@ export interface MiniGameState {
   // Final outcome
   winnerId: string | null;
   loserIds: string[];
+  peekWinnersIds?: string[];
+  podWinnersSummary?: Array<{
+    podId: string;
+    label: string;
+    isMainEvent: boolean;
+    winnerId: string;
+    winnerName: string;
+    rewardLabel: string;
+  }>;
 }
 
 export interface RewardState {
   mode: '1v1' | 'brawl';
+  playMode?: MiniGamePlayMode;
   gameId?: MiniGameId;
+  attackerId?: string | null;
+  bountyTargetId?: string | null;
   winnerId: string;
   participantIds: string[];
+  peekWinnersIds?: string[];
   resolved: boolean;
   summary: string | null;
 }
@@ -385,25 +512,39 @@ export interface RoomState {
   vipPlayerId: string | null;
   continueGate: ContinueGate | null;
   pausedBy: PauseState | null;
+  /** @deprecated Non-blocking peeks replace global activePeek freeze; always null on server */
   activePeek: ActivePeekState | null;
+  nonBlockingPeekToast?: NonBlockingPeekToast | null;
+  myPeekedSecrets?: Record<string, PeekedGiftSecret>;
   totalRounds: number;
   currentRound: number;
   roundType: RoundType;
   turnInRound: number;
   turnsPerRound: number;
+  globalTurnCounter: number;
+  playedGameCounts: Record<string, number>;
+  /** @deprecated Bonus cards removed; kept false until Sprint 2/3 client UI cleanup */
   bonusCardsDealt: boolean;
-  seatOrder: string[]; // player IDs in clockwise physical seating order
+  seatOrder: string[]; // Player roster order (circle-free!)
+  /** @deprecated Physical seating lock removed; kept true in-game for legacy client shims */
   seatingLocked: boolean;
   players: Record<string, Player>;
   gifts: Record<string, Gift>;
   // Active turn / overlays
   activePlayerId: string | null;
   chaos: ChaosState | null;
+  /** @deprecated 7s Bonus Card announcement removed; always null on server */
   announcement: AnnouncementState | null;
   miniGame: MiniGameState | null;
   reward: RewardState | null;
+  // Direct Phone Gift Handoffs (replaces physical Seating Circle swaps!)
+  pendingHandoffs?: Record<string, PendingHandoff> | null;
+  handoffConfirmedIds?: string[];
+  handoffRequiredIds?: string[];
+  // Big Reveal Superlatives
+  superlatives?: PartySuperlatives | null;
   // Peek waves schedule
-  peekWavePlan: Record<number, string[]>; // roundNumber -> playerIds scheduled to peek
+  peekWavePlan: Record<number, string[]>; // roundNumber -> playerIds scheduled for baseline peek
   // History & Santa voice
   eventLog: string[];
   santaSpeech: SantaSpeech | null;
@@ -436,10 +577,16 @@ export type ClientMessage =
   | { type: 'start-game' }
   | { type: 'next-turn' }
   | { type: 'continue-phase' }
-  // Secret Peeking
+  // Secret Peeking (Non-Blocking Private Peeks + Legacy Shims)
+  | { type: 'use-peek'; giftId: string }
   | { type: 'peek-open' }
   | { type: 'request-peek'; choice: 'self' | 'left' | 'right' | 'any'; targetPlayerId?: string }
   | { type: 'peek-close' }
+  // Spectator Bleachers & Rooting
+  | { type: 'bleacher-react'; kind: BleacherReactionKind }
+  | { type: 'root-for'; targetPlayerId: string }
+  // Direct Physical Gift Handoff Confirmation
+  | { type: 'confirm-handoff' }
   // Chaos actions
   | { type: 'chaos-ack-apply' }
   | { type: 'chaos-pivot-swap'; partnerId: string }

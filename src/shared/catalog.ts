@@ -243,11 +243,41 @@ export const BRAWL_GAME_IDS: MiniGameId[] = (
     ...ENABLED_MINI_GAME_IDS.filter((id) => MINI_GAMES[id].category === 'brawl'),
     'shake-off',
     'snowball-sniper',
+    'santa-toss',
+    'quick-draw',
+    'naughty-memory',
+    'present-stacker',
+    'elf-assembly',
     'drawing-challenge',
     'carol-mashup',
     'holiday-trivia',
   ] as MiniGameId[]
-).filter((id) => !MINI_GAMES[id].hidden);
+).filter((id, idx, arr) => !MINI_GAMES[id].hidden && arr.indexOf(id) === idx);
+
+// 3-Tier Large-Group Scaling Classification (All 14 Active Mini-Games)
+export const BOUNTY_ALL_PLAY_IDS: MiniGameId[] = [
+  'shake-off',
+  'quick-draw',
+  'snowball-sniper',
+  'holiday-trivia',
+  'naughty-memory',
+  'santa-toss',
+];
+
+export const PARALLEL_POD_ARCADE_IDS: MiniGameId[] = [
+  'present-stacker',
+  'elf-assembly',
+  'sleigh-slalom',
+  'pass-defuse',
+];
+
+export const PARALLEL_DUEL_IDS: MiniGameId[] = ['rps'];
+
+export const SPOTLIGHT_VOTE_IDS: MiniGameId[] = [
+  'drawing-challenge',
+  'carol-mashup',
+  'majority-rules',
+];
 
 export interface BonusCardMeta {
   id: BonusCardId;
@@ -315,31 +345,38 @@ export const BONUS_CARDS: Record<BonusCardId, BonusCardMeta> = {
 
 export const BONUS_CARD_IDS = Object.keys(BONUS_CARDS) as BonusCardId[];
 
+export const ACTIVE_CHAOS_IDS: ChaosEventId[] = [
+  'conveyor-belt',
+  'cross-fire',
+  'hot-potato',
+  'padlock',
+];
+
 export const CHAOS_META: Record<ChaosEventId, { name: string; emoji: string; blurb: string }> = {
   'conveyor-belt': {
-    name: 'The Conveyor Belt',
-    emoji: '🔄',
-    blurb: 'Everyone passes their gift around the circle — skipping Padlocked seats!',
+    name: 'Sleigh-Chain Scramble',
+    emoji: '🛷',
+    blurb: 'Follow your phone to hand your gift directly to your assigned partner — Padlocked gifts stay put!',
   },
   'cross-fire': {
-    name: 'The Cross-Fire',
+    name: 'Mystery Cross-Fire',
     emoji: '⚔️',
-    blurb: 'Swap gifts with the person sitting directly across the circle from you!',
+    blurb: 'Swap gifts directly with your mystery paired partner shown on your phone!',
   },
   'demographic-pivot': {
     name: 'Unique Gift Swap',
     emoji: '🪩',
-    blurb: 'Matching guests stand up and trade gifts with each other!',
+    blurb: 'Retired chaos event.',
   },
   'hot-potato': {
-    name: 'The Hot Potato Bomb',
+    name: 'Hot Potato Chain Blast',
     emoji: '💣',
-    blurb: 'Pass the ticking bomb! Hold it 2.5s and it jumps automatically!',
+    blurb: 'Pass the ticking bomb fast! Hold it 2.5s and it auto-jumps — at 6+ players, the blast hits the holder and last 2 passers!',
   },
   padlock: {
     name: 'The Padlock',
     emoji: '🔒',
-    blurb: 'Lock any seat in the circle for the next 2 full rounds!',
+    blurb: 'Lock any gift for 1–2 rounds — immune to steals, swaps, and scrambles!',
   },
 };
 
@@ -793,12 +830,14 @@ export const HOLIDAY_TRIVIA: TriviaQuestionItem[] = [
 ];
 
 export const AVATARS = [
-  '🎅', '🐘', '🧝', '⛄', '🐻‍❄️', '🦌', '🍪', '🐧', '👹', '🦊',
+  '🎅', '🤶', '🧝', '🧊', '👹', '🦌', '⛄', '🐘', '🐻‍❄️', '🍪', '🐧', '💂',
 ];
 
 export const PLAYER_COLORS = [
-  '#ef4444', '#10b981', '#f59e0b', '#3b82f6', '#a855f7', '#ec4899',
-  '#14b8a6', '#f97316', '#6366f1', '#84cc16', '#06b6d4', '#e11d48',
+  '#ef4444', '#10b981', '#f59e0b', '#3b82f6', '#a855f7',
+  '#ec4899', '#14b8a6', '#f97316', '#6366f1', '#84cc16',
+  '#06b6d4', '#e11d48', '#22c55e', '#eab308', '#8b5cf6',
+  '#f43f5e', '#0ea5e9', '#d97706', '#059669', '#c026d3',
 ];
 
 export const GIFT_WRAPS: Array<{ wrap: string; ribbon: string }> = [
@@ -810,10 +849,25 @@ export const GIFT_WRAPS: Array<{ wrap: string; ribbon: string }> = [
   { wrap: '#0f766e', ribbon: '#fcd34d' },
   { wrap: '#be123c', ribbon: '#e2e8f0' },
   { wrap: '#4338ca', ribbon: '#34d399' },
+  { wrap: '#15803d', ribbon: '#fde047' },
+  { wrap: '#9f1239', ribbon: '#fda4af' },
+  { wrap: '#0369a1', ribbon: '#bae6fd' },
+  { wrap: '#6d28d9', ribbon: '#ddd6fe' },
+  { wrap: '#b45309', ribbon: '#fed7aa' },
+  { wrap: '#115e59', ribbon: '#99f6e4' },
+  { wrap: '#991b1b', ribbon: '#86efac' },
+  { wrap: '#1e40af', ribbon: '#f9a8d4' },
+  { wrap: '#3f6212', ribbon: '#fef08a' },
+  { wrap: '#86198f', ribbon: '#fde68a' },
+  { wrap: '#0c4a6e', ribbon: '#fca5a5' },
+  { wrap: '#7f1d1d', ribbon: '#e0f2fe' },
 ];
 
 export const BOT_NAMES = [
-  'Jingle Jo', 'Tinsel Tim', 'Cocoa Sam', 'Frosty Mae', 'Blitzen Bo', 'Holly Quinn', 'Dasher Lou', 'Mistletoe Max',
+  'Jingle Jo', 'Tinsel Tim', 'Cocoa Sam', 'Frosty Mae', 'Blitzen Bo',
+  'Holly Quinn', 'Dasher Lou', 'Mistletoe Max', 'Peppermint Pat', 'Nutmeg Nia',
+  'Garland Gus', 'Snowdrop Sue', 'Rudolph Ray', 'Sleighbell Sky', 'Chestnut Cal',
+  'Icicle Ivy', 'Kringle Kai', 'Eggnog Eli', 'Sparkle Zoe', 'Pinecone Pip',
 ];
 
 export const BOT_CLUES = [
@@ -825,6 +879,18 @@ export const BOT_CLUES = [
   'Smells Minty',
   'Suspiciously Flat',
   'Giant & Hollow',
+  'Cold to Touch',
+  'Super Sparkly',
+  'Tiny & Dense',
+  'Crinkles Loudly',
+  'Smells Like Cedar',
+  'Shaped Like a Boot',
+  'Wobbles Inside',
+  'Velvet Ribbon',
+  'Double-Taped Box',
+  'Buzzes Softly',
+  'Oversized Bow',
+  'Mysterious Tube',
 ];
 
 export const BOT_SECRETS = [
@@ -836,4 +902,16 @@ export const BOT_SECRETS = [
   'Giant Tub of Peppermint Bark',
   'Board Game: Codenames',
   'Inflatable T-Rex Costume',
+  'Portable Waffle Maker',
+  'Luxury Scented Candle Trio',
+  'Bluetooth Shower Speaker',
+  'Gourmet S’mores Tabletop Kit',
+  'Fuzzy Heated Slippers',
+  'Mini Tabletop Popcorn Popper',
+  '500-Piece Holiday Puzzle',
+  'Stainless Travel Mug Duo',
+  'Electric Wine Opener Set',
+  'Cozy Plaid Cashmere Scarf',
+  'Desktop Zen Sand Garden',
+  'Giant 3-Pound Gummy Bear',
 ];

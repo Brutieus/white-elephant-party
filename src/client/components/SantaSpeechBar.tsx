@@ -1,7 +1,8 @@
 import { motion, AnimatePresence } from 'framer-motion';
-import { Timer, Volume2 } from 'lucide-react';
-import type { ActivePeekState, ContinueGate, PauseState, SantaSpeech } from '../../shared/types';
+import { CheckCircle2, Timer, Volume2 } from 'lucide-react';
+import type { ContinueGate, PauseState, SantaSpeech } from '../../shared/types';
 import type { SantaVoiceStatus } from '../lib/santa';
+import { AutoFitText, MayhemGroovedPlaque } from './MayhemWoodUI';
 
 interface SantaSpeechBarProps {
   speech: SantaSpeech | null;
@@ -11,22 +12,18 @@ interface SantaSpeechBarProps {
   gatePct: number;
   gateSecsLeft: number;
   pausedBy: PauseState | null;
-  activePeek?: ActivePeekState | null;
+  handoffConfirmedCount?: number;
+  handoffRequiredCount?: number;
 }
 
-/**
- * Splits Santa's line into an expressive crimson lead-in ("Ho, ho, ho!" / "Cross-Fire!" / "Player 2!")
- * and a crisp warm-espresso body line, matching the holiday storybook speech bubble aesthetic.
- */
 function splitSantaLine(raw: string): { headline: string; body: string } {
   const clean = raw.trim();
   if (!clean) {
     return {
-      headline: 'Welcome!',
-      body: 'Grab your phones, scan the screen, and take your seats in the circle!',
+      headline: 'Ho, Ho, Ho!',
+      body: 'Gather around the lodge hearth — your White Elephant party is underway!',
     };
   }
-  // Match a short punchy opening exclamation or colon phrase (<= 34 chars)
   const match = clean.match(/^([^!?:—]{2,34}[!?])\s+(.+)$/);
   if (match) {
     return { headline: match[1], body: match[2] };
@@ -46,6 +43,36 @@ function SparkleStar({ className = '' }: { className?: string }) {
   );
 }
 
+const MOOD_STYLES: Record<
+  SantaSpeech['mood'],
+  { halo: string; headline: string; star: string }
+> = {
+  jolly: {
+    halo: 'bg-amber-300/35',
+    headline: 'text-[#fde047]',
+    star: 'text-amber-200',
+  },
+  dramatic: {
+    halo: 'bg-orange-400/42',
+    headline: 'text-[#fdba74]',
+    star: 'text-orange-200',
+  },
+  urgent: {
+    halo: 'bg-rose-500/48',
+    headline: 'text-[#fda4af]',
+    star: 'text-rose-200',
+  },
+  celebrate: {
+    halo: 'bg-emerald-300/38',
+    headline: 'text-[#86efac]',
+    star: 'text-emerald-200',
+  },
+};
+
+/**
+ * Cohesive Sculpted 3D Snow-Capped Walnut Santa Broadcast Plaque (`/art/ui/game-kit/santa-broadcast-plaque.png`)
+ * with pop-out animated 3D Santa medallion on the left and integrated brass swap/timer plaque on the right.
+ */
 export function SantaSpeechBar({
   speech,
   status,
@@ -54,76 +81,68 @@ export function SantaSpeechBar({
   gatePct,
   gateSecsLeft,
   pausedBy,
-  activePeek,
+  handoffConfirmedCount = 0,
+  handoffRequiredCount = 0,
 }: SantaSpeechBarProps) {
   const fullText =
     speech?.text ||
-    'Welcome to the White Elephant Party! Grab your phones, scan the screen, and take your seats in the circle!';
+    'Gather around the lodge hearth — get ready for gifts, laughs, and holiday mayhem!';
   const { headline, body } = splitSantaLine(fullText);
   const isSpeaking = status.mode === 'speaking';
+  const mood = speech?.mood || 'jolly';
+  const moodStyle = MOOD_STYLES[mood] || MOOD_STYLES.jolly;
+
+  const hasHandoffGate = handoffRequiredCount > 0;
+  const handoffPct = hasHandoffGate
+    ? Math.min(100, (handoffConfirmedCount / handoffRequiredCount) * 100)
+    : gatePct;
 
   return (
-    <footer className="relative h-[76px] shrink-0 overflow-visible flex items-end justify-between gap-3 pt-1">
-      {/* Left: Pop-out 3D Welcoming Santa Cutout + Cream-Parchment Gold Speech Bubble */}
-      <div className="relative flex items-end gap-0 min-w-0 flex-1 h-full">
-        {/* Floating 3D Santa Cutout rising warmly above the bottom-left edge (0px shift to circle!) */}
+    <footer className="relative z-30 shrink-0 overflow-visible flex items-end justify-center px-2 pb-1">
+      <div className="relative w-full max-w-[1220px] flex items-end">
+        {/* Left: Pop-Out 3D Santa Cutout Inside Golden Medallion Glow */}
         <motion.button
           type="button"
           onClick={onReplay}
           title="Click Santa to replay announcement"
           animate={
             isSpeaking
-              ? { y: [0, -3, 0, -2, 0], rotate: [0, -1.5, 1.5, -1, 0] }
+              ? { y: [0, -3.5, 0, -2, 0], rotate: [0, -1.8, 1.8, -1, 0] }
               : { y: [0, -2, 0], rotate: 0 }
           }
           transition={
             isSpeaking
-              ? { duration: 0.75, repeat: Infinity, ease: 'easeInOut' }
+              ? { duration: 0.72, repeat: Infinity, ease: 'easeInOut' }
               : { duration: 3.6, repeat: Infinity, ease: 'easeInOut' }
           }
           whileHover={{ scale: 1.05 }}
           whileTap={{ scale: 0.96 }}
-          className="relative z-30 shrink-0 -ml-1 -mb-1 h-[118px] w-[118px] lg:h-[132px] lg:w-[132px] select-none focus:outline-none group"
+          className="relative z-30 shrink-0 -mr-5 mb-0.5 h-[108px] w-[108px] lg:h-[122px] lg:w-[122px] select-none focus:outline-none cursor-pointer"
         >
-          {/* Warm holiday halo behind Santa */}
-          <div className="pointer-events-none absolute inset-3 rounded-full bg-amber-300/20 blur-xl group-hover:bg-amber-300/30 transition" />
+          <div
+            className={`pointer-events-none absolute inset-2 rounded-full blur-xl transition-colors duration-300 ${
+              moodStyle.halo
+            } ${mood === 'urgent' ? 'animate-pulse' : ''}`}
+          />
+          <div className="pointer-events-none absolute bottom-2 left-1/2 -translate-x-1/2 h-16 w-16 rounded-full border-2 border-amber-300/75 bg-gradient-to-b from-red-800/70 to-[#2b1006]/85 shadow-inner" />
           <img
             src="/art/santa-host-cutout.png"
             alt="Santa Claus Host"
-            className="relative h-full w-full object-contain object-bottom drop-shadow-[0_10px_18px_rgba(0,0,0,0.65)]"
+            draggable={false}
+            className="relative z-10 h-full w-full object-contain object-bottom drop-shadow-[0_10px_18px_rgba(0,0,0,0.75)]"
           />
-          {/* Twinkling 4-point golden stars around Santa */}
-          <SparkleStar className="santa-sparkle pointer-events-none absolute top-2 right-1 h-4 w-4 text-amber-200 drop-shadow-[0_0_8px_rgba(253,224,71,0.9)]" />
           <SparkleStar
-            className="santa-sparkle pointer-events-none absolute top-9 -right-1 h-3 w-3 text-amber-100 drop-shadow-[0_0_6px_rgba(253,224,71,0.85)]"
+            className={`santa-sparkle pointer-events-none absolute top-3 right-2 h-4 w-4 drop-shadow-[0_0_8px_rgba(253,224,71,0.95)] ${moodStyle.star}`}
           />
         </motion.button>
 
-        {/* Warm Cream-Parchment Gold-Rimmed Speech Bubble with Curved Tail */}
-        <div className="relative z-20 flex-1 min-w-0 self-center ml-1.5 lg:ml-2">
-          {/* Curved Comic Speech Tail pointing right at Santa */}
-          <svg
-            viewBox="0 0 28 24"
-            className="pointer-events-none absolute -left-[20px] top-1/2 -translate-y-1/2 h-6 w-7 z-10 drop-shadow-[-2px_3px_3px_rgba(0,0,0,0.28)]"
-            aria-hidden="true"
-          >
-            {/* Outer gold rim stroke + cream fill matching the bubble */}
-            <path
-              d="M 27 3 C 17 5, 9 8, 2 14 C 10 13, 18 15, 27 20 Z"
-              fill="#fff7e6"
-              stroke="#e5b858"
-              strokeWidth="2.4"
-              strokeLinejoin="round"
-            />
-            {/* Seamless cover over the right edge where tail joins the bubble */}
-            <rect x="24" y="4.5" width="4" height="14.5" fill="#fff7e6" />
-          </svg>
-
-          {/* Bubble Body */}
-          <div className="santa-speech-bubble relative rounded-[1.6rem] px-4 lg:px-5 py-2 lg:py-2.5 flex items-center justify-between gap-3">
-            {/* Sparkle accent on far right of bubble */}
-            <SparkleStar className="santa-sparkle pointer-events-none absolute -top-2 -right-2 h-4 w-4 text-amber-200 drop-shadow-[0_0_8px_rgba(253,224,71,0.95)]" />
-
+        {/* True 9-Slice Grooved Walnut Broadcast Plaque Keeping Dialogue Squarely Inside the Trough */}
+        <MayhemGroovedPlaque
+          size="md"
+          className="flex-1 min-w-0 min-h-[84px] flex items-center justify-between gap-2.5 pl-6"
+        >
+          {/* Center: Adaptive Speaker Name + AutoFit Dialogue Inside Recessed Walnut Groove */}
+          <div className="min-w-0 flex-1 flex flex-col justify-center gap-0.5">
             <AnimatePresence mode="wait">
               <motion.div
                 key={speech?.id ?? 'default'}
@@ -131,72 +150,109 @@ export function SantaSpeechBar({
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -4 }}
                 transition={{ duration: 0.2 }}
-                className="min-w-0 flex-1"
+                className="min-w-0 w-full flex flex-col justify-center gap-0.5 text-left"
               >
-                <div className="flex items-baseline gap-2 flex-wrap leading-snug">
-                  <span className="font-display text-base lg:text-lg font-extrabold text-[#8e1b1b] tracking-tight shrink-0">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="rounded-md bg-gradient-to-b from-[#fef08a] to-[#eab308] border border-[#5c2606] px-1.5 py-0 text-[9px] sm:text-[10px] font-black uppercase tracking-wider text-[#3b1504] shadow shrink-0 leading-snug">
+                    Santa Claus
+                  </span>
+                  <span
+                    className={`font-display text-xs sm:text-sm font-black tracking-wide truncate leading-tight ${moodStyle.headline}`}
+                    style={{ textShadow: '0 2px 0 rgba(0,0,0,0.85)' }}
+                  >
                     {headline}
                   </span>
-                  <span className="text-xs lg:text-sm font-bold text-[#2b1a12] line-clamp-2">
-                    {body}
-                  </span>
                 </div>
+
+                <AutoFitText
+                  maxPx={15}
+                  minPx={10}
+                  maxLines={2}
+                  className="w-full h-[30px] sm:h-[34px] flex items-center font-extrabold text-[#fff8ea] leading-tight"
+                  style={{ textShadow: '0 1.5px 0 rgba(0,0,0,0.82)' }}
+                >
+                  {body}
+                </AutoFitText>
               </motion.div>
             </AnimatePresence>
-
-            {/* Compact Live Audio Pill inside Bubble */}
-            <button
-              type="button"
-              onClick={onReplay}
-              title="Replay Santa Voice"
-              className={`shrink-0 inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider transition ${
-                status.mode === 'autoplay-blocked'
-                  ? 'bg-[#8e1b1b] text-amber-100 animate-pulse shadow-md'
-                  : isSpeaking
-                    ? 'bg-amber-500/25 border border-amber-600/40 text-[#7c2d12]'
-                    : 'bg-[#8e1b1b]/10 hover:bg-[#8e1b1b]/20 text-[#7c1d1d]'
-              }`}
-            >
-              <Volume2 className={`h-3.5 w-3.5 ${isSpeaking ? 'animate-bounce' : ''}`} />
-              <span className="hidden sm:inline">
-                {status.mode === 'autoplay-blocked'
-                  ? 'Tap to Unlock'
-                  : isSpeaking
-                    ? 'Speaking'
-                    : 'Replay'}
-              </span>
-            </button>
           </div>
-        </div>
-      </div>
 
-      {/* Right: Seamless 2/3 Phone Continue / Next Round Countdown Pill (Fixed Slot!) */}
-      {gate && (
-        <div className="shrink-0 self-center flex items-center gap-3 rounded-2xl glass-card border-2 border-emerald-400/50 px-3.5 py-2 shadow-xl">
-          <div className="text-right">
-            <div className="text-[11px] font-extrabold text-emerald-200 leading-tight">
-              {pausedBy
-                ? `⏸ Paused by ${pausedBy.playerName}`
-                : activePeek
-                  ? `🧝 Sneak Peek: ${activePeek.playerName}`
-                  : gate.durationSec <= 12
-                    ? gate.prompt
-                    : gate.totalHumans > 0
-                      ? `${gate.readyPlayerIds.length}/${gate.neededCount} Phones Ready (⅔)`
-                      : 'Auto-Advancing'}
-            </div>
-            <div className="h-1.5 w-28 rounded-full bg-white/15 overflow-hidden mt-1">
+          <button
+            type="button"
+            onClick={onReplay}
+            title="Replay Santa Voice"
+            className={`shrink-0 inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[10px] font-black uppercase tracking-wider transition cursor-pointer shadow ${
+              status.mode === 'autoplay-blocked'
+                ? 'bg-red-700 border-amber-200 text-amber-100 animate-pulse'
+                : isSpeaking
+                  ? 'bg-amber-400/25 border-amber-300 text-amber-200'
+                  : 'bg-black/35 border-amber-300/45 text-amber-200/90 hover:bg-black/55'
+            }`}
+          >
+            <Volume2 className={`h-3.5 w-3.5 ${isSpeaking ? 'animate-bounce' : ''}`} />
+            <span className="hidden sm:inline">
+              {status.mode === 'autoplay-blocked'
+                ? 'Tap Audio'
+                : isSpeaking
+                  ? 'Speaking'
+                  : 'Replay'}
+            </span>
+          </button>
+
+          {/* Right: Integrated Brass Continue / Physical Handoff Progress Gauge */}
+          {gate && (
+            <div className="shrink-0 flex items-center gap-2 rounded-xl bg-black/45 border border-amber-300/55 px-2.5 py-1 shadow-inner">
+              <div className="text-right min-w-[96px] sm:min-w-[112px]">
+                <div className="text-[10px] font-black text-amber-100 leading-tight flex items-center justify-end gap-1">
+                  {pausedBy ? (
+                    <span className="truncate max-w-[120px]">Paused · {pausedBy.playerName}</span>
+                  ) : hasHandoffGate ? (
+                    <>
+                      <CheckCircle2 className="h-3 w-3 text-emerald-300 shrink-0" />
+                      <span>
+                        {handoffConfirmedCount}/{handoffRequiredCount} Swapped
+                      </span>
+                    </>
+                  ) : gate.durationSec <= 12 ? (
+                    <span className="truncate max-w-[32vw]">{gate.prompt}</span>
+                  ) : gate.totalHumans > 0 ? (
+                    <span>
+                      {gate.readyPlayerIds.length}/{gate.neededCount} Ready
+                    </span>
+                  ) : (
+                    <span>Auto-Advancing…</span>
+                  )}
+                </div>
+                <div className="h-1.5 w-full rounded-full bg-black/55 border border-amber-300/30 overflow-hidden mt-0.5">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-emerald-400 via-amber-300 to-yellow-200 transition-all duration-300"
+                    style={{
+                      width: `${
+                        !hasHandoffGate && gate.durationSec <= 12
+                          ? 100
+                          : Math.max(8, handoffPct)
+                      }%`,
+                    }}
+                  />
+                </div>
+              </div>
+
               <div
-                className="h-full bg-gradient-to-r from-emerald-400 to-amber-300 transition-all duration-300"
-                style={{ width: `${gate.durationSec <= 12 ? 100 : Math.max(8, gatePct)}%` }}
-              />
+                className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[11px] font-black tabular-nums ${
+                  pausedBy
+                    ? 'bg-amber-950/90 border-amber-300 text-amber-200'
+                    : gateSecsLeft <= 5
+                      ? 'bg-red-700 border-amber-200 text-white animate-pulse'
+                      : 'bg-[#2a1407] border-amber-300/80 text-amber-200'
+                }`}
+              >
+                <Timer className="h-3 w-3 text-amber-300" />
+                <span>{pausedBy ? 'PAUSE' : `${gateSecsLeft}s`}</span>
+              </div>
             </div>
-          </div>
-          <div className="inline-flex items-center gap-1 rounded-lg bg-amber-400/20 border border-amber-300/50 px-2.5 py-1 text-xs font-extrabold text-amber-200 tabular-nums">
-            <Timer className="h-3.5 w-3.5" /> {pausedBy || activePeek ? 'PAUSED' : `${gateSecsLeft}s`}
-          </div>
-        </div>
-      )}
+          )}
+        </MayhemGroovedPlaque>
+      </div>
     </footer>
   );
 }

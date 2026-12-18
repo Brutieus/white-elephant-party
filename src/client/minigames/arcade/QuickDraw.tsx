@@ -16,17 +16,20 @@ interface Props {
 
 const QUICK_DRAW_RULES = [
   {
-    icon: '🚩',
+    icon: '',
+    iconSrc: '/art/quickdraw-santa-red.png',
     title: 'Hold on RED',
     desc: 'Santa starts by raising his RED flag. Keep your finger ready, do NOT tap!',
   },
   {
-    icon: '🟢',
+    icon: '',
+    iconSrc: '/art/quickdraw-santa-green.png',
     title: 'Smash STOP on GREEN',
     desc: 'At a random moment, Santa drops Red & raises his GREEN flag — hit STOP fastest!',
   },
   {
-    icon: '❌',
+    icon: '',
+    iconSrc: '/art/ui/game-kit/badge-swords-3d.png',
     title: 'Early Tap = DQ',
     desc: 'Hitting STOP before the green flag disqualifies you immediately!',
   },

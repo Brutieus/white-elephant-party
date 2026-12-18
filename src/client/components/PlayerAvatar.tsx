@@ -1,20 +1,23 @@
 export interface Avatar3DInfo {
   id: string;
   src: string;
+  bustSrc: string;
   label: string;
 }
 
 export const AVATAR_3D_LIST: Avatar3DInfo[] = [
-  { id: '🎅', src: '/art/avatars/santa.jpg', label: 'Santa' },
-  { id: '🐘', src: '/art/avatars/elephant.jpg', label: 'White Elephant' },
-  { id: '🧝', src: '/art/avatars/elf.jpg', label: 'Elf' },
-  { id: '⛄', src: '/art/avatars/snowman.jpg', label: 'Snowman' },
-  { id: '🐻‍❄️', src: '/art/avatars/polar-bear.jpg', label: 'Polar Bear' },
-  { id: '🦌', src: '/art/avatars/reindeer.jpg', label: 'Reindeer' },
-  { id: '🍪', src: '/art/avatars/gingerbread.jpg', label: 'Gingerbread' },
-  { id: '🐧', src: '/art/avatars/penguin.jpg', label: 'Penguin' },
-  { id: '👹', src: '/art/avatars/grump.jpg', label: 'Grump' },
-  { id: '🦊', src: '/art/avatars/fox.jpg', label: 'Arctic Fox' },
+  { id: '🎅', src: '/art/avatars/santa.jpg', bustSrc: '/art/characters/santa.png', label: 'Santa' },
+  { id: '🤶', src: '/art/avatars/mrs-claus.jpg', bustSrc: '/art/characters/mrs-claus.png', label: 'Mrs. Claus' },
+  { id: '🧝', src: '/art/avatars/elf.jpg', bustSrc: '/art/characters/elf.png', label: 'Elf' },
+  { id: '🧊', src: '/art/avatars/yeti.jpg', bustSrc: '/art/characters/yeti.png', label: 'Yeti' },
+  { id: '👹', src: '/art/avatars/grump.jpg', bustSrc: '/art/characters/grump.png', label: 'Grump' },
+  { id: '🦌', src: '/art/avatars/reindeer.jpg', bustSrc: '/art/characters/reindeer.png', label: 'Reindeer' },
+  { id: '⛄', src: '/art/avatars/snowman.jpg', bustSrc: '/art/characters/snowman.png', label: 'Snowman' },
+  { id: '🐘', src: '/art/avatars/elephant.jpg', bustSrc: '/art/characters/elephant.png', label: 'White Elephant' },
+  { id: '🐻‍❄️', src: '/art/avatars/polar-bear.jpg', bustSrc: '/art/characters/polar-bear.png', label: 'Polar Bear' },
+  { id: '🍪', src: '/art/avatars/gingerbread.jpg', bustSrc: '/art/characters/gingerbread.png', label: 'Gingerbread' },
+  { id: '🐧', src: '/art/avatars/penguin.jpg', bustSrc: '/art/characters/penguin.png', label: 'Penguin' },
+  { id: '💂', src: '/art/avatars/nutcracker.jpg', bustSrc: '/art/characters/nutcracker.png', label: 'Nutcracker' },
 ];
 
 export const AVATAR_3D_MAP: Record<string, Avatar3DInfo> = Object.fromEntries(
@@ -45,7 +48,7 @@ export function PlayerAvatar({ avatar, size = 'md', className = '' }: PlayerAvat
         src={info.src}
         alt={info.label}
         draggable={false}
-        className={`inline-block shrink-0 rounded-full object-cover border-2 border-amber-200/70 shadow-[0_4px_12px_rgba(0,0,0,0.45),inset_0_2px_4px_rgba(255,255,255,0.4)] ${dims} ${className}`}
+        className={`inline-block shrink-0 rounded-full object-cover border-2 border-amber-200/80 shadow-[0_4px_12px_rgba(0,0,0,0.45),inset_0_2px_4px_rgba(255,255,255,0.4)] ${dims} ${className}`}
       />
     );
   }

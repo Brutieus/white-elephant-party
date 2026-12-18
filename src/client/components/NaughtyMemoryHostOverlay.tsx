@@ -386,12 +386,17 @@ export function NaughtyMemoryHostOverlay({ state }: NaughtyMemoryHostOverlayProp
                     ? 'Time’s Up — Revealing Player Boards!'
                     : 'Identify & Label These 2 Items:'}
             </div>
-            <div className="font-display text-base lg:text-xl font-extrabold text-white truncate">
-              {mg.stage === 'results' && mg.winnerId
-                ? `🏆 ${state.players[mg.winnerId]?.name} Wins Naughty List Memory!`
-                : mem
-                  ? `${MEMORY_ITEM_META[mem.targetItems[0]].label} & ${MEMORY_ITEM_META[mem.targetItems[1]].label}`
-                  : 'Place Symbols on Matching Boxes!'}
+            <div className="font-display text-base lg:text-xl font-extrabold text-white truncate flex items-center gap-2">
+              {mg.stage === 'results' && mg.winnerId ? (
+                <>
+                  <img src="/art/ui/game-kit/trophy-superlative-3d.png" alt="" className="h-6 w-6 object-contain shrink-0" />
+                  <span>{state.players[mg.winnerId]?.name} Wins Naughty List Memory!</span>
+                </>
+              ) : mem ? (
+                `${MEMORY_ITEM_META[mem.targetItems[0]].label} & ${MEMORY_ITEM_META[mem.targetItems[1]].label}`
+              ) : (
+                'Place Symbols on Matching Boxes!'
+              )}
             </div>
           </div>
         </div>
@@ -468,8 +473,19 @@ export function NaughtyMemoryHostOverlay({ state }: NaughtyMemoryHostOverlayProp
                       )}
                     </span>
                     {diceRoll && (
-                      <span className="ml-1 text-xs">
-                        · 🎲 {diceRoll[0] + diceRoll[1]}
+                      <span className="ml-1 inline-flex items-center gap-1 text-xs">
+                        <span>·</span>
+                        <img
+                          src={`/art/memory-die-${Math.max(1, Math.min(6, diceRoll[0]))}.png`}
+                          alt=""
+                          className="h-4 w-4 object-contain"
+                        />
+                        <img
+                          src={`/art/memory-die-${Math.max(1, Math.min(6, diceRoll[1]))}.png`}
+                          alt=""
+                          className="h-4 w-4 object-contain"
+                        />
+                        <span>{diceRoll[0] + diceRoll[1]}</span>
                       </span>
                     )}
                   </motion.div>

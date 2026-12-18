@@ -25,18 +25,20 @@ interface Props {
 
 const DERBY_RULES = [
   {
-    icon: '🦌',
+    icon: '',
     iconSrc: '/art/icon-reindeer-race.jpg',
     title: 'Race to the Finish Line',
     desc: 'Line up at the starting gate! First reindeer to reach the end of the track and cross the finish line wins!',
   },
   {
-    icon: '⬆️',
+    icon: '',
+    iconSrc: '/art/reindeer-wood-sign.png',
     title: 'Watch the Top Wooden Signboard',
     desc: 'Read the glowing symbol at the top and tap the matching button on the bottom-right (X, O, △ + 4 Arrows)!',
   },
   {
-    icon: '⚡',
+    icon: '',
+    iconSrc: '/art/ui/game-kit/trophy-superlative-3d.png',
     title: 'Clean Taps & Smooth Overtakes',
     desc: 'Pull ahead in the sequence to pass rival deer! Hitting the wrong button causes a brief stumble!',
   },
@@ -634,10 +636,14 @@ export function PassThePhoneDefuse({
               <div className="absolute bottom-2.5 left-3 w-[34%] max-w-[225px]">
                 <div className="relative pt-4">
                   <div
-                    className="absolute top-0 -translate-x-1/2 transition-all duration-100 text-sm drop-shadow-[0_2px_4px_rgba(0,0,0,0.85)]"
+                    className="absolute -top-1 -translate-x-1/2 transition-all duration-100 drop-shadow-[0_2px_4px_rgba(0,0,0,0.85)]"
                     style={{ left: `${Math.max(5, Math.min(95, progressPct))}%` }}
                   >
-                    <span className="inline-block -scale-x-100 brightness-200 contrast-200">🦌</span>
+                    <img
+                      src="/art/reindeer-head.png"
+                      alt="Reindeer"
+                      className="h-5 w-5 object-contain -scale-x-100"
+                    />
                   </div>
 
                   <div className="relative h-3 w-full rounded-full bg-slate-950/80 border border-white/65 overflow-hidden shadow-lg">
@@ -647,7 +653,11 @@ export function PassThePhoneDefuse({
                     />
                   </div>
 
-                  <span className="absolute -right-2.5 top-2 text-base drop-shadow">🏁</span>
+                  <img
+                    src="/art/ui/game-kit/trophy-superlative-3d.png"
+                    alt="Finish"
+                    className="absolute -right-2.5 top-1.5 h-4 w-4 object-contain drop-shadow"
+                  />
                 </div>
 
                 <div className="mt-0.5 flex items-center justify-between text-[10px] font-black italic tracking-wider text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)]">

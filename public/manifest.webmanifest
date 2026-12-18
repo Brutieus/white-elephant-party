@@ -1,0 +1,17 @@
+{
+  "name": "White Elephant Gift Mayhem",
+  "short_name": "Gift Mayhem",
+  "description": "Live 3D North Pole White Elephant Holiday Party Game",
+  "start_url": "/",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#061224",
+  "theme_color": "#061224",
+  "icons": [
+    {
+      "src": "/art/avatars/santa.jpg",
+      "sizes": "256x256",
+      "type": "image/jpeg"
+    }
+  ]
+}

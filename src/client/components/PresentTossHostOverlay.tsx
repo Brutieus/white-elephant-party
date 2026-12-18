@@ -205,7 +205,7 @@ export function PresentTossHostOverlay({ state }: PresentTossHostOverlayProps) {
                 if (!p) return null;
                 const pts = mg.scores[pid] ?? 0;
                 const statusStr = mg.statusText[pid] || '';
-                const streakMatch = statusStr.match(/🔥(\d+)x/);
+                const streakMatch = statusStr.match(/(\d+)x/);
                 const streakNum = streakMatch ? Number(streakMatch[1]) : 0;
 
                 const isFinalWinner = mg.stage === 'results' && mg.winnerId === pid;

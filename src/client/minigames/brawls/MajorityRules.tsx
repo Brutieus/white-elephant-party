@@ -14,6 +14,7 @@ import {
 import type { ClientMessage, MiniGameState, RoomState } from '../../../shared/types';
 import { sfx } from '../../lib/sound';
 import { MiniGameStartModal } from '../../components/MiniGameStartModal';
+import { MayhemWoodButton } from '../../components/MayhemWoodUI';
 import { PlayerAvatar } from '../../components/PlayerAvatar';
 
 interface MajorityRulesProps {
@@ -421,8 +422,9 @@ export function MajorityRules({
           {winner && (
             <div className="mt-2 flex flex-col items-center gap-1.5">
               <PlayerAvatar avatar={winner.avatar} size="lg" />
-              <div className="font-display text-2xl font-extrabold text-white">
-                {winner.id === myPlayerId ? '🏆 You Win!' : `🏆 ${winner.name} Wins!`}
+              <div className="inline-flex items-center gap-1.5 font-display text-2xl font-extrabold text-white">
+                <img src="/art/ui/game-kit/trophy-superlative-3d.png" alt="" className="h-6 w-6 object-contain" />
+                <span>{winner.id === myPlayerId ? 'You Win!' : `${winner.name} Wins!`}</span>
               </div>
               <div className="rounded-full bg-emerald-500/25 border border-emerald-300 px-4 py-0.5 text-sm font-black text-emerald-200">
                 {mg.scores[winner.id] || 0} Total Points
@@ -809,22 +811,16 @@ export function MajorityRules({
                 </span>
               </div>
 
-              <button
+              <MayhemWoodButton
                 type="submit"
+                variant="green"
+                size="md"
                 disabled={!answerText.trim()}
-                className="relative w-[76%] max-w-[244px] rounded-2xl bg-gradient-to-b from-[#59e34b] via-[#2cc12a] to-[#198a18] border-[3px] border-[#115e10] py-2.5 px-5 shadow-[0_4px_0_#0d4a0c,0_10px_22px_rgba(0,0,0,0.42)] active:translate-y-0.5 active:shadow-[0_2px_0_#0d4a0c] disabled:opacity-60 transition flex items-center justify-center gap-2"
+                className="w-[78%] max-w-[252px]"
               >
-                <span className="pointer-events-none absolute -top-2 left-2.5 w-12 h-2.5 rounded-full bg-gradient-to-b from-white to-[#dbeafe] shadow-sm" />
-                <span className="pointer-events-none absolute -top-2 right-2.5 w-11 h-2.5 rounded-full bg-gradient-to-b from-white to-[#dbeafe] shadow-sm" />
-
-                <span
-                  className="font-display text-lg sm:text-xl font-black uppercase tracking-wider text-white"
-                  style={{ textShadow: '0 2px 0 #115e10, 0 3px 6px rgba(0,0,0,0.45)' }}
-                >
-                  SUBMIT
-                </span>
-                <Send className="h-4 w-4 text-white fill-white drop-shadow-[0_2px_2px_rgba(0,0,0,0.4)]" />
-              </button>
+                <span>SUBMIT</span>
+                <Send className="h-4 w-4" />
+              </MayhemWoodButton>
             </form>
           )}
         </div>

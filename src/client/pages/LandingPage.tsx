@@ -1,9 +1,9 @@
-import { useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
-import { Tv, QrCode, Gamepad2, Bot, Users } from 'lucide-react';
-import { ENABLED_MINI_GAME_IDS } from '../../shared/catalog';
+import { useEffect, useState } from 'react';
+import { motion } from 'framer-motion';
+import { Gamepad2, Music, VolumeX } from 'lucide-react';
 import { sfx } from '../lib/sound';
-import { FullscreenPrompt } from '../components/FullscreenPrompt';
+import { homeMusic } from '../lib/homeMusic';
+import { FullscreenToggleButton } from '../components/FullscreenPrompt';
 
 interface LandingPageProps {
   onHost: (roomCode: string) => void;
@@ -11,12 +11,20 @@ interface LandingPageProps {
   onArcade: (roomCode: string, mode: 'solo' | 'friends') => void;
 }
 
-const BULB_COLORS = ['#ef4444', '#fbbf24', '#22c55e', '#38bdf8', '#f472b6'];
-
+/**
+ * High-Polish 3D North Pole Home Screen matching `home screen.jpg`:
+ * - Uses the exact 3D rendered snow-capped `Host Game` (`/art/ui/btn-host-game.png`) and
+ *   `Join Game` (`/art/ui/btn-join-game.png`) buttons positioned on the left over the live 3D North Pole village!
+ * - 1-Tap Direct Entry 3D snow-capped `Mini-Game Arcade` button (`/art/ui/btn-red-blank.png`) in the bottom-right corner
+ *   launching straight into the 3D North Pole Toyshop Arcade (with instant in-hub Solo vs. Friends toggle!).
+ */
 export function LandingPage({ onHost, onJoin, onArcade }: LandingPageProps) {
-  const [joinCode, setJoinCode] = useState('');
   const [creating, setCreating] = useState(false);
-  const [showMiniGamePicker, setShowMiniGamePicker] = useState(false);
+  const [musicMuted, setMusicMuted] = useState(() => homeMusic.isMuted());
+
+  useEffect(() => {
+    return homeMusic.subscribe(() => setMusicMuted(homeMusic.isMuted()));
+  }, []);
 
   const allocateCode = async () => {
     try {
@@ -28,7 +36,7 @@ export function LandingPage({ onHost, onJoin, onArcade }: LandingPageProps) {
     }
   };
 
-  const handleCreateRoom = async () => {
+  const handleHostGame = async () => {
     sfx.jingleChime();
     setCreating(true);
     const code = await allocateCode();
@@ -36,201 +44,111 @@ export function LandingPage({ onHost, onJoin, onArcade }: LandingPageProps) {
     onHost(code);
   };
 
-  const handleOpenArcade = async (mode: 'solo' | 'friends') => {
+  const handleOpenArcadeDirect = async () => {
     sfx.jingleChime();
     setCreating(true);
     const code = await allocateCode();
     setCreating(false);
-    onArcade(code, mode);
-  };
-
-  const handleJoinSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const cleaned = joinCode.trim().toUpperCase();
-    if (cleaned.length < 4) return;
-    sfx.pop();
-    onJoin(cleaned);
+    onArcade(code, 'solo');
   };
 
   return (
-    <div className="min-h-[100dvh] lg:h-[100dvh] lg:overflow-hidden flex flex-col items-center justify-center px-4 py-5">
-      <FullscreenPrompt />
-      {/* Twinkling Christmas Fairy String Lights */}
-      <div className="pointer-events-none fixed top-0 inset-x-0 z-20 flex justify-around px-2 py-1.5 border-b border-emerald-900/50 bg-gradient-to-b from-[#04101c]/90 to-transparent">
-        {Array.from({ length: 20 }).map((_, i) => {
-          const color = BULB_COLORS[i % BULB_COLORS.length];
-          return (
-            <span
-              key={i}
-              className="bulb-twinkle h-3 w-2.5 rounded-full"
-              style={{
-                backgroundColor: color,
-                boxShadow: `0 0 14px ${color}`,
-                animationDelay: `${(i % 5) * 0.35}s`,
-              }}
-            />
-          );
-        })}
+    <div className="relative z-10 h-full w-full flex flex-col justify-between p-3 sm:p-5 lg:p-7 select-none">
+      {/* Top-Right Prominent Audio + Fullscreen Controls (Visible on Phones, Tablets, & TVs!) */}
+      <div className="flex items-center justify-end gap-2.5">
+        <button
+          type="button"
+          data-music-toggle="true"
+          onClick={() => homeMusic.toggleMute()}
+          className="inline-flex items-center gap-2 rounded-2xl bg-gradient-to-b from-[#4e240e]/95 to-[#281105]/95 border-2 border-amber-300/80 px-3.5 py-2 sm:px-4 sm:py-2.5 text-xs sm:text-sm lg:text-base font-extrabold text-amber-50 shadow-[0_8px_20px_rgba(0,0,0,0.68),inset_0_1px_0_rgba(255,235,190,0.4)] hover:from-[#632e12] hover:to-[#361707] active:scale-95 transition cursor-pointer backdrop-blur-xs"
+          title={musicMuted ? 'Play Holiday Music' : 'Stop Holiday Music'}
+        >
+          {musicMuted ? (
+            <VolumeX className="h-4 w-4 sm:h-5 sm:w-5 text-rose-300 shrink-0" />
+          ) : (
+            <Music className="h-4 w-4 sm:h-5 sm:w-5 text-emerald-300 shrink-0" />
+          )}
+          <span>{musicMuted ? 'Play Music' : 'Stop Music'}</span>
+        </button>
+        <FullscreenToggleButton />
       </div>
 
-      <motion.div
-        initial={{ opacity: 0, y: 16 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="w-full max-w-5xl pt-3"
-      >
-        {/* 3D Stylized Hero Header with White Elephant Mascot */}
-        <div className="flex flex-col items-center text-center mb-5">
-          <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
-            <motion.img
-              initial={{ scale: 0.85, rotate: -4 }}
-              animate={{ scale: 1, rotate: 0 }}
-              transition={{ type: 'spring', stiffness: 220, damping: 18 }}
-              src="/art/mascot-elephant.jpg"
-              alt="White Elephant Mascot"
-              className="h-20 w-20 sm:h-24 sm:w-24 rounded-3xl object-cover border-4 border-amber-200/80 shadow-[0_14px_32px_rgba(0,0,0,0.6),0_0_25px_rgba(251,191,36,0.35)]"
+      {/* Bottom Action Layer: Exact Left 3D Host/Join Stack + Bottom-Right 1-Tap 3D Arcade Button */}
+      <div className="flex items-end justify-between gap-4 pb-3 sm:pb-7 pl-1 sm:pl-4 lg:pl-7 pr-1 sm:pr-3">
+        {/* Stacked 3D Snow-Capped "Host Game" (Red) & "Join Game" (Green) Matching Reference Art */}
+        <motion.div
+          initial={{ opacity: 0, x: -24 }}
+          animate={{ opacity: 1, x: 0 }}
+          transition={{ type: 'spring', stiffness: 260, damping: 22 }}
+          className="flex flex-col gap-1 sm:gap-1.5 w-[225px] sm:w-[330px] lg:w-[410px]"
+        >
+          <motion.button
+            type="button"
+            disabled={creating}
+            onClick={handleHostGame}
+            whileHover={{ scale: 1.03, y: -2 }}
+            whileTap={{ scale: 0.96, y: 2 }}
+            className="relative w-full aspect-[424/146] cursor-pointer focus:outline-none disabled:opacity-60 drop-shadow-[0_14px_24px_rgba(0,0,0,0.62)]"
+            aria-label="Host Game"
+          >
+            <img
+              src="/art/ui/btn-host-game.png"
+              alt="Host Game"
+              draggable={false}
+              className="w-full h-full object-contain pointer-events-none"
             />
-            <div className="text-center sm:text-left">
-              <div className="inline-flex items-center gap-2 wood-sign rounded-xl px-4 py-0.5 text-[10px] font-extrabold uppercase tracking-[0.22em] text-amber-100 mb-1.5">
-                North Pole Live Party Game
-              </div>
-              <h1 className="font-display text-4xl sm:text-5xl md:text-6xl font-extrabold leading-[0.95] tracking-tight">
-                <span className="title-3d-red block sm:inline">CHRISTMAS</span>{' '}
-                <span className="title-3d-gold block sm:inline">WHITE ELEPHANT</span>
-              </h1>
-            </div>
-          </div>
+          </motion.button>
 
-          <div className="mt-3 inline-flex flex-wrap items-center justify-center gap-2">
-            <span className="wood-sign rounded-xl px-3.5 py-0.5 text-[11px] font-extrabold uppercase tracking-wider text-amber-100">
-              Good Friends · Silly Gifts · Great Memories
-            </span>
-            <span className="wood-sign rounded-xl px-3.5 py-0.5 text-[11px] font-extrabold uppercase tracking-wider text-amber-200">
-              Gifts · Games · Laughs · Repeat
-            </span>
-          </div>
-        </div>
+          <motion.button
+            type="button"
+            disabled={creating}
+            onClick={() => {
+              sfx.pop();
+              onJoin('');
+            }}
+            whileHover={{ scale: 1.03, y: -2 }}
+            whileTap={{ scale: 0.96, y: 2 }}
+            className="relative w-full aspect-[424/146] cursor-pointer focus:outline-none disabled:opacity-60 drop-shadow-[0_14px_24px_rgba(0,0,0,0.62)]"
+            aria-label="Join Game"
+          >
+            <img
+              src="/art/ui/btn-join-game.png"
+              alt="Join Game"
+              draggable={false}
+              className="w-full h-full object-contain pointer-events-none"
+            />
+          </motion.button>
+        </motion.div>
 
-        {/* Two Sculpted 3D Snow-Capped Action Cards (Host Game / Join Game) */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          {/* HOST GAME — 3D Snow-Capped Crimson Card */}
-          <div className="card-3d-red relative rounded-[2rem] overflow-hidden flex flex-col justify-between">
-            <div className="snow-cap h-5 w-full rounded-b-[45%] relative">
-              <div className="absolute -bottom-2 left-8 h-3.5 w-14 rounded-full bg-[#eef7ff]" />
-              <div className="absolute -bottom-1.5 right-12 h-3 w-20 rounded-full bg-[#eef7ff]" />
-            </div>
-
-            <div className="p-5 md:p-6 flex-1 flex flex-col justify-between text-center">
-              <div>
-                <div className="mx-auto mb-2.5 flex h-13 w-13 items-center justify-center rounded-2xl bg-white/20 border-2 border-white/40 text-white shadow-[inset_0_2px_6px_rgba(255,255,255,0.4)]">
-                  <Tv className="h-7 w-7" />
-                </div>
-                <h2 className="font-display text-2xl md:text-3xl font-extrabold text-white tracking-wide drop-shadow-[0_3px_0_rgba(127,29,29,0.9)]">
-                  HOST GAME
-                </h2>
-                <p className="mt-1.5 text-xs md:text-sm text-red-50/95 font-medium leading-relaxed max-w-xs mx-auto">
-                  Launch the hands-free TV info screen with QR code, 3D seating circle, gift tracker, and Santa voice announcer!
-                </p>
-              </div>
-
-              <button
-                onClick={handleCreateRoom}
-                disabled={creating}
-                className="btn-3d-gold mt-5 w-full rounded-2xl px-5 py-3.5 text-base font-extrabold text-red-950"
-              >
-                {creating ? 'Setting Up North Pole TV...' : 'Launch Host TV Screen'}
-              </button>
-            </div>
-          </div>
-
-          {/* JOIN GAME — 3D Snow-Capped Evergreen Card */}
-          <div className="card-3d-green relative rounded-[2rem] overflow-hidden flex flex-col justify-between">
-            <div className="snow-cap h-5 w-full rounded-b-[45%] relative">
-              <div className="absolute -bottom-2 left-12 h-3.5 w-16 rounded-full bg-[#eef7ff]" />
-              <div className="absolute -bottom-1.5 right-8 h-3 w-12 rounded-full bg-[#eef7ff]" />
-            </div>
-
-            <div className="p-5 md:p-6 flex-1 flex flex-col justify-between text-center">
-              <div>
-                <div className="mx-auto mb-2.5 flex h-13 w-13 items-center justify-center rounded-2xl bg-white/20 border-2 border-white/40 text-white shadow-[inset_0_2px_6px_rgba(255,255,255,0.4)]">
-                  <QrCode className="h-7 w-7" />
-                </div>
-                <h2 className="font-display text-2xl md:text-3xl font-extrabold text-white tracking-wide drop-shadow-[0_3px_0_rgba(6,78,59,0.9)]">
-                  JOIN GAME
-                </h2>
-                <p className="mt-1.5 text-xs md:text-sm text-emerald-50/95 font-medium leading-relaxed max-w-xs mx-auto">
-                  Enter the 4-digit room code from the TV to pick your 3D character, secretly peek at gifts, and play!
-                </p>
-              </div>
-
-              <form onSubmit={handleJoinSubmit} className="mt-4 space-y-2.5">
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  maxLength={6}
-                  placeholder="ENTER 4-DIGIT CODE"
-                  value={joinCode}
-                  onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
-                  className="w-full rounded-2xl border-2 border-emerald-200/70 bg-[#05291e]/90 px-4 py-2.5 text-center text-xl font-extrabold tracking-[0.35em] text-amber-200 placeholder:text-emerald-200/50 placeholder:text-xs placeholder:tracking-wider shadow-inner focus:border-amber-300 focus:outline-none"
-                />
-                <button
-                  type="submit"
-                  disabled={joinCode.trim().length < 4}
-                  className="btn-3d-white w-full rounded-2xl px-5 py-3 text-base font-extrabold text-emerald-950 disabled:opacity-50"
-                >
-                  Join Party Room
-                </button>
-              </form>
-            </div>
-          </div>
-        </div>
-
-        {/* Centered 3D Candy-Cane Rimmed Glossy Red Dome "PLAY MINI GAMES" Button */}
-        <div className="mt-5 flex flex-col items-center">
-          <div className="candy-cane-ring rounded-full p-2.5">
-            <button
-              onClick={() => {
-                sfx.pop();
-                setShowMiniGamePicker((v) => !v);
+        {/* Bottom-Right 1-Tap Direct Entry 3D Snow-Capped "Mini-Game Arcade" Button */}
+        <div className="relative flex flex-col items-end">
+          <motion.button
+            type="button"
+            disabled={creating}
+            onClick={handleOpenArcadeDirect}
+            whileHover={{ scale: 1.04, y: -1 }}
+            whileTap={{ scale: 0.96 }}
+            className="relative w-[178px] sm:w-[225px] lg:w-[255px] aspect-[424/146] cursor-pointer focus:outline-none disabled:opacity-60 drop-shadow-[0_12px_20px_rgba(0,0,0,0.65)]"
+            aria-label="Mini-Game Arcade"
+          >
+            <img
+              src="/art/ui/btn-red-blank.png"
+              alt=""
+              draggable={false}
+              className="w-full h-full object-contain pointer-events-none"
+            />
+            <span
+              className="pointer-events-none absolute inset-0 pt-[10%] flex items-center justify-center gap-1.5 font-display text-xs sm:text-base lg:text-[17px] font-black text-[#fff8eb] tracking-wide"
+              style={{
+                textShadow: '0 2px 0 #4a0d0d, 0 4px 8px rgba(0,0,0,0.65)',
               }}
-              className="dome-btn-3d rounded-full px-10 sm:px-14 py-3.5 text-center"
             >
-              <div className="flex items-center justify-center gap-2.5 font-display text-xl sm:text-2xl font-extrabold text-white tracking-wide drop-shadow-[0_3px_0_rgba(127,29,29,0.95)]">
-                <Gamepad2 className="h-6 w-6 text-amber-200" />
-                PLAY MINI GAMES
-              </div>
-              <div className="text-[10px] font-extrabold uppercase tracking-[0.22em] text-amber-100 mt-0.5">
-                Practice All {ENABLED_MINI_GAME_IDS.length} Games · Solo vs Bots or Friends
-              </div>
-            </button>
-          </div>
-
-          <AnimatePresence>
-            {showMiniGamePicker && (
-              <motion.div
-                initial={{ opacity: 0, y: -10, scale: 0.96 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: -6 }}
-                className="mt-5 flex flex-wrap items-center justify-center gap-3.5"
-              >
-                <button
-                  disabled={creating}
-                  onClick={() => handleOpenArcade('solo')}
-                  className="btn-3d-gold inline-flex items-center gap-2 rounded-2xl px-6 py-3.5 text-sm font-extrabold text-amber-950"
-                >
-                  <Bot className="h-4 w-4" /> Solo Practice vs Bots
-                </button>
-                <button
-                  disabled={creating}
-                  onClick={() => handleOpenArcade('friends')}
-                  className="btn-3d-white inline-flex items-center gap-2 rounded-2xl px-6 py-3.5 text-sm font-extrabold text-emerald-950"
-                >
-                  <Users className="h-4 w-4" /> Play Mini-Games w/ Friends
-                </button>
-              </motion.div>
-            )}
-          </AnimatePresence>
+              <Gamepad2 className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-amber-200 shrink-0" />
+              <span>Mini-Game Arcade</span>
+            </span>
+          </motion.button>
         </div>
-      </motion.div>
+      </div>
     </div>
   );
 }

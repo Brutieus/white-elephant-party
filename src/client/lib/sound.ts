@@ -490,6 +490,77 @@ class FestiveSoundEngine {
     this.playTone(587.33, 0.11, 'triangle', 0.18, 0.04);
     this.playTone(880, 0.22, 'sine', 0.22, 0.09);
   }
+
+  giftSwapWhoosh() {
+    // Magical gift-flight arc whoosh + sparkling holiday landing bell!
+    try {
+      const ctx = this.ensureCtx();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(220, now);
+      osc.frequency.exponentialRampToValueAtTime(640, now + 0.18);
+      osc.frequency.exponentialRampToValueAtTime(360, now + 0.36);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.exponentialRampToValueAtTime(0.15, now + 0.08);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.38);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.4);
+      // Sparkling landing chimes
+      this.playTone(783.99, 0.12, 'triangle', 0.13, 0.22);
+      this.playTone(1046.5, 0.2, 'sine', 0.15, 0.29);
+    } catch {
+      // Ignore mobile AudioContext state quirks
+    }
+  }
+
+  unwrapPop() {
+    // Crisp wrapping-paper burst + celebratory golden chord pop for 3-2-1 UNWRAP!
+    try {
+      const ctx = this.ensureCtx();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      const bufLen = Math.max(1, Math.floor(ctx.sampleRate * 0.16));
+      const buf = ctx.createBuffer(1, bufLen, ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < bufLen; i++) {
+        data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ctx.sampleRate * 0.045));
+      }
+      const noise = ctx.createBufferSource();
+      noise.buffer = buf;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(1800, now);
+      const ng = ctx.createGain();
+      ng.gain.setValueAtTime(0.28, now);
+      ng.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+      noise.connect(filter);
+      filter.connect(ng);
+      ng.connect(ctx.destination);
+      noise.start(now);
+
+      // Cork pop + joyful major chord burst
+      this.playTone(260, 0.08, 'sine', 0.22, 0);
+      this.playTone(523.25, 0.28, 'triangle', 0.16, 0.04);
+      this.playTone(659.25, 0.32, 'triangle', 0.16, 0.07);
+      this.playTone(783.99, 0.36, 'triangle', 0.16, 0.1);
+      this.playTone(1046.5, 0.48, 'sine', 0.18, 0.14);
+    } catch {
+      // Ignore mobile AudioContext state quirks
+    }
+  }
+
+  bleacherCheer() {
+    // Light, cheerful sparkle ping for Spectator Bleachers emotes (never overpowering!)
+    const notes = [880, 1046.5, 1318.5];
+    const pick = notes[Math.floor(Math.random() * notes.length)];
+    this.playTone(pick, 0.09, 'sine', 0.09, 0);
+    this.playTone(pick * 1.25, 0.13, 'triangle', 0.08, 0.045);
+  }
 }
 
 export const sfx = new FestiveSoundEngine();

@@ -280,9 +280,9 @@ export function RockPaperScissors({
                 }`}
               >
                 {isTieRound
-                  ? '❄️ SNOWY TIE — THROW AGAIN!'
+                  ? 'SNOWY TIE — THROW AGAIN!'
                   : iWonRound
-                    ? '🎉 YOU WIN THIS ROUND! (+1 ★)'
+                    ? 'YOU WIN THIS ROUND! (+1 STAR)'
                     : `${rival?.name || 'Rival'} Wins This Round!`}
               </div>
 
@@ -313,7 +313,7 @@ export function RockPaperScissors({
                       alt=""
                       className="h-32 w-32 object-contain drop-shadow-2xl"
                     />
-                    <span className="font-display text-3xl font-black text-amber-300">⚡</span>
+                    <span className="font-display text-3xl font-black text-amber-300">VS</span>
                     <motion.img
                       animate={{ x: [0, -16, 0], rotate: [0, -10, 0] }}
                       transition={{ duration: 0.45 }}
@@ -365,7 +365,7 @@ export function RockPaperScissors({
               />
               <div className="mt-2 rounded-2xl bg-emerald-900/92 border-2 border-emerald-300 px-5 py-2 shadow-xl">
                 <div className="font-display text-lg font-extrabold text-emerald-100">
-                  ✓ LOCKED IN {CHOICE_MAP[myChoice].label}!
+                  LOCKED IN {CHOICE_MAP[myChoice].label}!
                 </div>
                 <div className="text-[11px] font-bold text-amber-200">
                   Waiting for {rival?.name || 'rival'}…

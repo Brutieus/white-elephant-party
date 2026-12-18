@@ -4,6 +4,7 @@ import { Check, Clock, Dices, Sparkles, Star, Target, Trophy, X } from 'lucide-r
 import type { ClientMessage, MiniGameState, RoomState } from '../../../shared/types';
 import { sfx } from '../../lib/sound';
 import { MiniGameStartModal } from '../../components/MiniGameStartModal';
+import { MayhemPlaqueHeader, MayhemWoodButton } from '../../components/MayhemWoodUI';
 
 interface Props {
   state: RoomState;
@@ -239,18 +240,16 @@ export function HolidayTrivia({
             ))}
           </div>
 
-          {/* 3D Red Bow & Curved Wooden "Christmas Trivia" Sign Header */}
-          <div className="pointer-events-none absolute -top-7 inset-x-6 z-20 flex flex-col items-center">
+          {/* 3D Red Bow & Curved Wooden "Christmas Trivia" Plaque */}
+          <div className="pointer-events-none absolute -top-8 inset-x-6 z-20 flex flex-col items-center">
             <img
               src="/art/carol-bow-topper.png"
               alt=""
-              className="h-9 w-auto object-contain drop-shadow-[0_4px_8px_rgba(0,0,0,0.55)] -mb-2.5 z-10"
+              className="h-9 w-auto object-contain drop-shadow-[0_4px_8px_rgba(0,0,0,0.55)] -mb-3 z-20"
             />
-            <div className="rounded-2xl bg-gradient-to-b from-[#9c5d30] via-[#7c4620] to-[#5c3114] border-2 border-[#d49a6a] px-5 py-1 shadow-[0_6px_14px_rgba(0,0,0,0.6)]">
-              <span className="font-display text-base sm:text-lg font-extrabold text-[#fdf3e3] drop-shadow tracking-wide">
-                Christmas Trivia
-              </span>
-            </div>
+            <MayhemPlaqueHeader tone="wood" size="sm">
+              Christmas Trivia
+            </MayhemPlaqueHeader>
           </div>
 
           {/* Upper Warm Parchment Question Screen (Matching Reference!) */}
@@ -267,12 +266,29 @@ export function HolidayTrivia({
               </h2>
             </div>
 
-            {/* Subtle Decorative Sleigh & Pines Silhouette Along Bottom of Parchment */}
-            <div className="mt-1.5 flex items-center justify-center gap-2 text-[#8c6743]/55 text-xs font-bold select-none">
-              <span>🌲</span>
-              <span>🦌🛷🦌🦌</span>
-              <span>🌲</span>
-            </div>
+            {/* Subtle Decorative Sleigh & Pines SVG Silhouette Along Bottom of Parchment */}
+            <svg
+              viewBox="0 0 220 26"
+              aria-hidden="true"
+              className="mx-auto mt-1.5 h-5 w-44 text-[#8c6743]/55 select-none"
+            >
+              <path d="M18 22 L24 8 L30 22 Z M32 22 L37 11 L42 22 Z" fill="currentColor" />
+              <path d="M178 22 L183 11 L188 22 Z M190 22 L196 8 L202 22 Z" fill="currentColor" />
+              <path
+                d="M72 20 Q86 24 102 19 L106 13 L84 13 L80 18 Z M68 22 L106 22"
+                fill="currentColor"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+              />
+              <path
+                d="M112 18 L148 18 M120 18 L122 11 L126 11 M136 18 L138 11 L142 11 M149 18 L151 11 L155 10"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+              />
+            </svg>
           </div>
 
           {/* Slate-Blue Status Ribbon (Matches 'Pick the closest/right answer!' Bar in Reference!) */}
@@ -354,16 +370,18 @@ export function HolidayTrivia({
             </div>
           )}
 
-          {/* Glossy 3D Green Submit Button (Matching Reference!) */}
+          {/* Painted 3D Green Submit Button */}
           {trivPhase === 'question' && !hasSubmitted && (
-            <button
+            <MayhemWoodButton
               type="button"
+              variant="green"
+              size="md"
               disabled={selectedIdx === null}
               onClick={handleSubmit}
-              className="mt-3 w-full h-12 rounded-2xl bg-gradient-to-b from-[#52c763] via-[#37a347] to-[#237530] border-2 border-[#bbf7d0]/85 shadow-[0_4px_0_#14461c,0_10px_20px_rgba(0,0,0,0.45)] active:translate-y-0.5 disabled:opacity-45 font-display text-lg font-extrabold text-white tracking-wide"
+              className="mt-3 w-full"
             >
               Submit
-            </button>
+            </MayhemWoodButton>
           )}
         </div>
       </div>

@@ -242,13 +242,50 @@ function roundedRect(
   ctx.closePath();
 }
 
-/** Draws a Pixar-style 3D Toy Gift Box with overhanging lid & double-loop bow matching reference! */
+const BELT_SPRITE_IMGS: Partial<Record<PackageColor, HTMLImageElement>> = (() => {
+  if (typeof Image === 'undefined') return {};
+  const mk = (src: string) => {
+    const im = new Image();
+    im.src = src;
+    return im;
+  };
+  return {
+    green: mk('/art/toss-gift-green.png'),
+    red: mk('/art/toss-gift-red.png'),
+    blue: mk('/art/toss-gift-blue.png'),
+    yellow: mk('/art/toss-gift-gold.png'),
+    black: mk('/art/ui/game-kit/prop-bomb-3d.png'),
+  };
+})();
+
+/** Draws a Pixar-style 3D Toy Gift Box or Dud Bomb matching reference! */
 function draw3DConveyorGift(
   ctx: CanvasRenderingContext2D,
   size: number,
   color: PackageColor,
   grabbed = false
 ) {
+  const sprite = BELT_SPRITE_IMGS[color];
+  if (sprite && sprite.complete && sprite.naturalWidth > 0) {
+    const drawSz = color === 'black' ? size * 1.12 : size * 1.08;
+    ctx.save();
+    // Contact / hover shadow
+    ctx.fillStyle = grabbed ? 'rgba(0,0,0,0.48)' : 'rgba(0,0,0,0.34)';
+    ctx.beginPath();
+    ctx.ellipse(0, drawSz * 0.36 + (grabbed ? 8 : 3), drawSz * 0.4, drawSz * 0.14, 0, 0, Math.PI * 2);
+    ctx.fill();
+    if (color === 'black') {
+      ctx.shadowColor = 'rgba(239, 68, 68, 0.85)';
+      ctx.shadowBlur = grabbed ? 18 : 11;
+    } else if (grabbed) {
+      ctx.shadowColor = 'rgba(253, 224, 71, 0.55)';
+      ctx.shadowBlur = 12;
+    }
+    ctx.drawImage(sprite, -drawSz / 2, -drawSz / 2, drawSz, drawSz);
+    ctx.restore();
+    return;
+  }
+
   const st = PACKAGE_STYLES[color];
   const w = size;
   const h = size * 0.88;
@@ -466,17 +503,20 @@ function draw3DChuteBin(
 
 const ELF_ASSEMBLY_RULES = [
   {
-    icon: '🎁',
+    icon: '',
+    iconSrc: '/art/gifts/gift-box-1.png',
     title: 'Drag Presents to Matching Chutes',
     desc: 'Press & drag Green, Red, Blue, and Yellow presents to their matching bin (+1 pt). Wrong bin = 0 pts!',
   },
   {
-    icon: '💣',
-    title: 'Flick BLACK Packages Off the Side!',
-    desc: 'Swipe or flick Black dud packages off the left or right side of the belt! If one enters ANY bin, -1 pt!',
+    icon: '',
+    iconSrc: '/art/ui/game-kit/prop-bomb-3d.png',
+    title: 'Flick BLACK Bombs Off the Side!',
+    desc: 'Swipe or flick Black bombs off the left or right side of the belt! If one enters ANY bin, -1 pt!',
   },
   {
-    icon: '🔥',
+    icon: '',
+    iconSrc: '/art/ui/game-kit/badge-hot-flame-3d.png',
     title: 'Calm Start → 25s Conveyor Mayhem!',
     desc: 'First 5 seconds are nicely spaced, then the wide belt speeds up into pure mayhem! Highest score in 30s wins!',
   },
@@ -631,9 +671,13 @@ export function ElfAssemblyLine({
 
     let currentScore = 0;
     let sortedGoodCount = 0;
+    let yeetedDuds = 0;
     let blackPenalties = 0;
     let lastReportPerf = performance.now();
     let lastReportedScore: number | null = null;
+    let lastReportedGood = 0;
+    let lastReportedYeet = 0;
+    let lastReportedBlack = 0;
     let rollerScroll = 0;
 
     // Active touch/mouse drag tracking
@@ -647,14 +691,22 @@ export function ElfAssemblyLine({
 
     const reportScoreNow = (force = false) => {
       const nowP = performance.now();
-      if (!force && (nowP - lastReportPerf < 280 || currentScore === lastReportedScore)) return;
+      const statsChanged =
+        currentScore !== lastReportedScore ||
+        sortedGoodCount !== lastReportedGood ||
+        yeetedDuds !== lastReportedYeet ||
+        blackPenalties !== lastReportedBlack;
+      if (!force && (nowP - lastReportPerf < 280 || !statsChanged)) return;
       lastReportPerf = nowP;
       lastReportedScore = currentScore;
+      lastReportedGood = sortedGoodCount;
+      lastReportedYeet = yeetedDuds;
+      lastReportedBlack = blackPenalties;
       sendRef.current({
         type: 'mg-score',
         score: currentScore,
         finished: false,
-        statusText: `${currentScore} pts (${sortedGoodCount} ✓${blackPenalties > 0 ? ` · ${blackPenalties} 💣` : ''})`,
+        statusText: `${currentScore} pts (${sortedGoodCount} sorted${blackPenalties > 0 ? ` · ${blackPenalties} oops` : ''}) [E:${sortedGoodCount}:${yeetedDuds}:${blackPenalties}]`,
       });
     };
 
@@ -672,7 +724,7 @@ export function ElfAssemblyLine({
         popups.push({
           x: binCenterX,
           y: chuteTopY - 12,
-          text: '-1 💣',
+          text: '-1',
           color: '#fca5a5',
           alpha: 1,
           vy: -55,
@@ -716,15 +768,17 @@ export function ElfAssemblyLine({
       pkg.vrot = dir * 6.5;
 
       if (pkg.color === 'black') {
+        yeetedDuds += 1;
         sfx.blackFlickOff();
         popups.push({
           x: Math.max(44, Math.min(W - 44, pkg.x)),
           y: pkg.y - 16,
-          text: 'YEET! ✓',
+          text: 'CLEARED!',
           color: '#fde047',
           alpha: 1,
           vy: -52,
         });
+        reportScoreNow(true);
       } else {
         sfx.binSortWrong();
         popups.push({

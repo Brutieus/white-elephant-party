@@ -427,7 +427,7 @@ export function SleighRideSlalom({
         type: 'mg-score',
         score: currentScore,
         finished: forceFinished,
-        statusText: `${Math.floor(distMetersFloat)}m · 🔔 ${collectedBells}`,
+        statusText: `${Math.floor(distMetersFloat)}m · ${collectedBells} bells`,
       });
       lastReportedScore = currentScore;
       lastReportPerf = performance.now();
@@ -654,7 +654,7 @@ export function SleighRideSlalom({
                 popups.push({
                   x: bPos.x,
                   y: bPos.y - H * 0.1,
-                  text: '+35 🔔',
+                  text: '+35 BELL!',
                   color: '#fde047',
                   alpha: 1,
                   vy: -55,

@@ -3,6 +3,7 @@ import { CheckCircle2, Clock, Star, Trash2, Trophy } from 'lucide-react';
 import type { ClientMessage, MiniGameState, RoomState } from '../../../shared/types';
 import { sfx } from '../../lib/sound';
 import { MiniGameStartModal } from '../../components/MiniGameStartModal';
+import { MayhemPlaqueHeader, MayhemWoodButton } from '../../components/MayhemWoodUI';
 import { getDrawingImageSrc } from '../../components/DrawingHostOverlay';
 import { PlayerAvatar } from '../../components/PlayerAvatar';
 
@@ -27,17 +28,20 @@ const PALETTE = [
 
 const DRAW_IT_RULES = [
   {
-    icon: '🎨',
+    icon: '',
+    iconSrc: '/art/icon-drawing-challenge.jpg',
     title: '60 Seconds & 6 Holiday Colors',
     desc: 'Sketch the secret Christmas action scene on the candy-cane whiteboard using the 6 colors (or Trash to clear)!',
   },
   {
-    icon: '🕵️',
+    icon: '',
+    iconSrc: '/art/ui/game-kit/badge-peek-glass-3d.png',
     title: 'Anonymous Bias-Free Voting',
     desc: 'All drawings appear as Drawing 1, Drawing 2, etc. with NO names — pick your favorite besides yours!',
   },
   {
-    icon: '🏆',
+    icon: '',
+    iconSrc: '/art/ui/game-kit/trophy-superlative-3d.png',
     title: 'Most Votes Wins',
     desc: 'Once everyone votes, the winning masterpiece & artist with the most votes are revealed!',
   },
@@ -173,21 +177,30 @@ export function DrawingChallenge({
   };
 
   const containerClass = embedded
-    ? `relative w-full h-full rounded-3xl overflow-hidden select-none border-2 border-amber-300/40 shadow-2xl flex flex-col justify-between bg-gradient-to-b from-[#1e4629] via-[#173820] to-[#4a2b14] p-3 ${saboteurClass}`
-    : `fixed inset-0 z-50 h-[100dvh] w-screen overflow-hidden select-none flex flex-col justify-between bg-gradient-to-b from-[#1e4629] via-[#173820] to-[#4a2b14] px-3.5 py-3 ${saboteurClass}`;
+    ? `relative w-full h-full rounded-3xl overflow-hidden select-none border-2 border-amber-300/40 shadow-2xl flex flex-col justify-between bg-[#120a05] p-3 ${saboteurClass}`
+    : `fixed inset-0 z-50 h-[100dvh] w-screen overflow-hidden select-none flex flex-col justify-between bg-[#120a05] px-3.5 py-3 ${saboteurClass}`;
 
   return (
-    <div className={containerClass}>
+    <div
+      className={containerClass}
+      style={{
+        backgroundImage: 'url(/art/drawing-bg.jpg)',
+        backgroundSize: 'cover',
+        backgroundPosition: 'center',
+      }}
+    >
+      <div className="pointer-events-none absolute inset-0 bg-[#120a05]/45" />
+
       {/* TOP FESTIVE TIMER PILL */}
-      <div className="shrink-0 flex items-center justify-between px-1 mb-1.5">
-        <span className="rounded-full bg-[#2b5b37] border border-amber-200/40 px-3 py-0.5 text-[11px] font-extrabold text-amber-100 shadow">
-          🎨 Christmas Draw It
+      <div className="relative z-10 shrink-0 flex items-center justify-between px-1 mb-1.5">
+        <span className="rounded-full bg-[#2a1409]/92 border border-amber-300/50 px-3 py-0.5 text-[11px] font-extrabold text-amber-100 shadow">
+          Christmas Draw It
         </span>
         <span
           className={`inline-flex items-center gap-1 rounded-full border px-3 py-0.5 text-xs font-extrabold tabular-nums shadow ${
             secsLeft <= 10
               ? 'bg-rose-700 border-amber-200 text-white animate-pulse'
-              : 'bg-[#2b5b37] border-amber-200/40 text-amber-100'
+              : 'bg-[#2a1409]/92 border-amber-300/50 text-amber-100'
           }`}
         >
           <Clock className="h-3.5 w-3.5 text-amber-200" />
@@ -195,24 +208,22 @@ export function DrawingChallenge({
         </span>
       </div>
 
-      {/* SNOW-CAPPED CRIMSON WOOD PROMPT BANNER WITH SANTA HAT (Matching Reference!) */}
-      <div className="relative shrink-0 rounded-2xl bg-gradient-to-b from-[#b8322a] via-[#9e2620] to-[#7d1b16] border-[2.5px] border-[#f2e8dc]/75 px-4 py-2.5 text-center shadow-[0_8px_20px_rgba(0,0,0,0.5)] mb-2">
-        {/* Fluffy Snow Drift on Top Left & Top Right */}
-        <div className="pointer-events-none absolute -top-2 left-3 h-3.5 w-24 rounded-full bg-[#f1f5f9] border-b-2 border-[#cbd5e1] shadow-sm" />
-        <div className="pointer-events-none absolute -top-2 right-3 h-3.5 w-16 rounded-full bg-[#f1f5f9] border-b-2 border-[#cbd5e1] shadow-sm" />
-        {/* Cute Santa Hat Accent */}
-        <span className="pointer-events-none absolute -top-3.5 right-14 text-2xl drop-shadow">🎅</span>
-
-        <div className="text-[11px] font-bold tracking-wide text-amber-100/90 leading-tight">
-          Draw:
-        </div>
-        <div className="font-display text-base sm:text-lg font-extrabold text-white leading-snug drop-shadow mt-0.5">
-          {mg?.prompt || 'Secret Holiday Scene…'}
-        </div>
+      {/* PAINTED 3D CRIMSON RIBBON PROMPT BANNER */}
+      <div className="relative z-10 shrink-0 flex justify-center mb-2">
+        <MayhemPlaqueHeader tone="red" size="md" className="w-full max-w-md text-center">
+          <div className="flex flex-col items-center">
+            <span className="text-[10px] font-bold uppercase tracking-[0.18em] text-amber-200/95 leading-tight">
+              Draw
+            </span>
+            <span className="font-display text-sm sm:text-base font-extrabold text-white leading-snug">
+              {mg?.prompt || 'Secret Holiday Scene…'}
+            </span>
+          </div>
+        </MayhemPlaqueHeader>
       </div>
 
       {/* CANDY-CANE STRIPED FRAME + WHITEBOARD CANVAS (Matching Reference!) */}
-      <div className="flex-1 min-h-0 flex flex-col justify-center my-1">
+      <div className="relative z-10 flex-1 min-h-0 flex flex-col justify-center my-1">
         {submitted ? (
           <div className="h-full rounded-3xl bg-[#112918]/90 border-4 border-emerald-400/70 p-6 flex flex-col items-center justify-center text-center space-y-3 shadow-2xl">
             <CheckCircle2 className="h-14 w-14 text-emerald-300" />
@@ -253,9 +264,9 @@ export function DrawingChallenge({
         )}
       </div>
 
-      {/* RUSTIC WOODEN PALETTE DECK: 6 EXACT COLORS + TRASH CAN + GREEN DONE BUTTON */}
+      {/* RUSTIC WOODEN PALETTE DECK: 6 EXACT COLORS + TRASH CAN + 3D GREEN DONE BUTTON */}
       {!submitted && (
-        <div className="shrink-0 rounded-3xl bg-gradient-to-b from-[#6e401e] via-[#593216] to-[#42230e] border-2 border-[#945c33] px-3 py-2.5 shadow-[0_10px_25px_rgba(0,0,0,0.6)] space-y-2.5 mt-1.5">
+        <div className="relative z-10 shrink-0 rounded-3xl bg-gradient-to-b from-[#6e401e] via-[#593216] to-[#42230e] border-2 border-[#945c33] px-3 py-2.5 shadow-[0_10px_25px_rgba(0,0,0,0.6)] space-y-2.5 mt-1.5">
           {/* 6 Colors: White, Black, Blue, Red, Yellow, Green */}
           <div className="flex items-center justify-around gap-1.5">
             {PALETTE.map((swatch) => {
@@ -296,13 +307,15 @@ export function DrawingChallenge({
               <Trash2 className="h-5 w-5" />
             </button>
 
-            <button
+            <MayhemWoodButton
               type="button"
+              variant="green"
+              size="md"
               onClick={() => submitDrawing(false)}
-              className="flex-1 h-12 rounded-2xl bg-gradient-to-b from-[#43a854] via-[#2f8c3f] to-[#1e632a] border-2 border-[#86efac]/60 shadow-[0_4px_0_#123d1a] active:translate-y-0.5 font-display text-xl font-extrabold text-white tracking-wide"
+              className="flex-1 h-12 text-lg"
             >
               Done
-            </button>
+            </MayhemWoodButton>
           </div>
         </div>
       )}
@@ -357,7 +370,11 @@ export function DrawingArcadeVoteAndResults({
         <div className="relative shrink-0 rounded-2xl bg-gradient-to-b from-[#b8322a] via-[#9e2620] to-[#7d1b16] border-[2.5px] border-[#f2e8dc]/75 px-3.5 py-2.5 text-center shadow-[0_8px_20px_rgba(0,0,0,0.5)] mt-1">
           <div className="pointer-events-none absolute -top-2 left-3 h-3 w-20 rounded-full bg-[#f1f5f9] border-b-2 border-[#cbd5e1]" />
           <div className="pointer-events-none absolute -top-2 right-3 h-3 w-14 rounded-full bg-[#f1f5f9] border-b-2 border-[#cbd5e1]" />
-          <span className="pointer-events-none absolute -top-3.5 right-12 text-xl drop-shadow">🎅</span>
+          <img
+            src="/art/avatars/santa.jpg"
+            alt=""
+            className="pointer-events-none absolute -top-4 right-10 h-8 w-8 rounded-full border-2 border-amber-300 object-cover drop-shadow"
+          />
 
           <div className="text-[10px] font-extrabold uppercase tracking-widest text-amber-200">
             Pick Your Favorite (Besides Yours!)
@@ -402,7 +419,7 @@ export function DrawingArcadeVoteAndResults({
                   )}
                   {isPicked && (
                     <span className="rounded-full bg-emerald-400 px-2 py-0.5 text-[9px] font-extrabold uppercase text-emerald-950">
-                      ✓ Favorite
+                      Favorite
                     </span>
                   )}
                 </div>
@@ -449,7 +466,7 @@ export function DrawingArcadeVoteAndResults({
                   </button>
                 ) : (
                   <div className="text-center text-[10px] font-extrabold text-amber-100/80 py-0.5">
-                    {isPicked ? '⭐ Your Vote!' : isMine ? 'Your Entry' : `Drawing ${idx + 1}`}
+                    {isPicked ? 'Your Vote!' : isMine ? 'Your Entry' : `Drawing ${idx + 1}`}
                   </div>
                 )}
               </div>

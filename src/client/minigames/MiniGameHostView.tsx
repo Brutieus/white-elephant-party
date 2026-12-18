@@ -95,8 +95,9 @@ export function MiniGameHostView({ state, onForceEnd }: MiniGameHostViewProps) {
       {/* 1. SHAKE-OFF LIVE TUG-OF-WAR BAR */}
       {mg.gameId === 'shake-off' && (
         <div className="space-y-2">
-          <div className="text-center text-xs font-extrabold uppercase tracking-widest text-amber-200">
-            🔔 Live Tug-of-War Power Meter
+          <div className="text-center text-xs font-extrabold uppercase tracking-widest text-amber-200 flex items-center justify-center gap-1.5">
+            <img src="/art/slalom-bell.png" alt="" className="h-4 w-4 object-contain shrink-0" />
+            <span>Live Tug-of-War Power Meter</span>
           </div>
           <div className="flex h-12 w-full overflow-hidden rounded-2xl border-2 border-amber-300/50 bg-[#071512]">
             {mg.participantIds.map((pid) => {
@@ -153,10 +154,10 @@ export function MiniGameHostView({ state, onForceEnd }: MiniGameHostViewProps) {
               </p>
             </>
           ) : mg.defuse.defused === true ? (
-            <div className="text-2xl font-extrabold text-emerald-300">✅ BOMB DEFUSED!</div>
+            <div className="text-2xl font-extrabold text-emerald-300">BOMB DEFUSED!</div>
           ) : (
             <div className="space-y-3">
-              <div className="text-3xl font-extrabold text-red-300">💥 BOMB EXPLODED!</div>
+              <div className="text-3xl font-extrabold text-red-300">BOMB EXPLODED!</div>
               {mg.defuse.explosionStage === 'pick-target' && (
                 <p className="text-sm font-bold text-amber-100">
                   All 3 players are secretly choosing whose gift to swap with on their phones...
@@ -165,22 +166,31 @@ export function MiniGameHostView({ state, onForceEnd }: MiniGameHostViewProps) {
               {mg.defuse.explosionStage === 'dice-tiebreak' && (
                 <div className="space-y-2">
                   <div className="text-lg font-extrabold text-amber-300">
-                    🎲 TIEBREAKER! Shake phones to roll 2 virtual dice!
+                    TIEBREAKER! Shake phones to roll 2 virtual dice!
                   </div>
                   <div className="flex flex-wrap justify-center gap-3">
                     {mg.defuse.tiedPlayerIds.map((pid) => {
                       const roll = mg.defuse!.diceRolls[pid];
                       return (
-                        <div key={pid} className="rounded-xl bg-black/40 border border-amber-300/40 px-4 py-2 font-bold">
-                          {state.players[pid]?.avatar} {state.players[pid]?.name}:{' '}
-                          {roll ? `🎲 ${roll[0]} + ${roll[1]} = ${roll[0] + roll[1]}` : 'Rolling...'}
+                        <div key={pid} className="rounded-xl bg-black/40 border border-amber-300/40 px-4 py-2 font-bold flex items-center gap-2">
+                          <span>{state.players[pid]?.name}:</span>
+                          {roll ? (
+                            <span className="inline-flex items-center gap-1">
+                              <img src={`/art/memory-die-${Math.max(1, Math.min(6, roll[0]))}.png`} alt="" className="h-5 w-5 object-contain" />
+                              <img src={`/art/memory-die-${Math.max(1, Math.min(6, roll[1]))}.png`} alt="" className="h-5 w-5 object-contain" />
+                              <span>= {roll[0] + roll[1]}</span>
+                            </span>
+                          ) : (
+                            'Rolling...'
+                          )}
                         </div>
                       );
                     })}
                   </div>
                   {mg.defuse.activeClaimerId && (
-                    <div className="text-emerald-300 font-extrabold">
-                      👑 {state.players[mg.defuse.activeClaimerId]?.name} is picking a gift first!
+                    <div className="text-emerald-300 font-extrabold inline-flex items-center gap-1.5">
+                      <img src="/art/ui/game-kit/trophy-superlative-3d.png" alt="" className="h-4 w-4 object-contain" />
+                      <span>{state.players[mg.defuse.activeClaimerId]?.name} is picking a gift first!</span>
                     </div>
                   )}
                 </div>
@@ -223,8 +233,8 @@ export function MiniGameHostView({ state, onForceEnd }: MiniGameHostViewProps) {
                     >
                       <div className="flex items-center justify-between mb-2">
                         <span className="font-extrabold text-white">
-                          {p.avatar} {p.name}
-                          {isTruth && ' ✅ (REAL TRADITION!)'}
+                          {p.name}
+                          {isTruth && ' (REAL TRADITION!)'}
                         </span>
                         <span className="rounded-full bg-amber-400/20 px-2.5 py-0.5 text-xs font-extrabold text-amber-200">
                           {votes} {votes === 1 ? 'vote' : 'votes'}
@@ -239,7 +249,7 @@ export function MiniGameHostView({ state, onForceEnd }: MiniGameHostViewProps) {
                           />
                         ) : (
                           <div className="w-full h-44 rounded-xl bg-white/95 text-slate-800 flex flex-col items-center justify-center p-4">
-                            <span className="text-4xl">🎨🎄</span>
+                            <img src="/art/icon-drawing-challenge.jpg" alt="" className="h-12 w-12 rounded-xl object-cover shadow" />
                             <span className="text-xs font-bold mt-2">
                               {sub === 'BOT_DOODLE' ? `${p.name}'s Festive Masterpiece` : 'No drawing submitted'}
                             </span>
@@ -293,7 +303,7 @@ export function MiniGameHostView({ state, onForceEnd }: MiniGameHostViewProps) {
                 <div className="min-w-0">
                   <div className="font-extrabold text-white truncate">{p.name}</div>
                   <div className="text-[11px] text-amber-200/75 truncate">
-                    {mg.statusText[pid] || (mg.finished[pid] ? 'Finished ✓' : 'Playing...')}
+                    {(mg.statusText[pid] || (mg.finished[pid] ? 'Finished' : 'Playing...')).replace(/\s*\[[SE]:[^\]]+\]/g, '')}
                   </div>
                 </div>
               </div>

@@ -1,170 +1,569 @@
+#!/usr/bin/env python3
+"""
+Batch-render all 137 Santa Claus voice clips for White Elephant Gift Mayhem
+using Gemini 3.8 Flash TTS (`gemini-3.8-flash-tts`) + Voice Design + bundled ffmpeg mastering.
+
+Single Source of Truth:
+  Reads clip IDs, scripts, inline vocal tags (<laugh>, <short pause>), and delivery moods
+  directly from `src/shared/santaClips.ts`.
+
+Usage:
+  # 1. Inspect manifest, clip count (137), and cost estimate without calling the API:
+  python scripts/generate_santa_clips.py --dry-run
+
+  # 2. First audition 3 Santa Voice Design personas and pick your favorite voice_id:
+  python scripts/audition_santa_gemini.py
+
+  # 3. Batch-render all 137 clips with your chosen Voice Design ID:
+  python scripts/generate_santa_clips.py --voice-id voice_abc123
+
+  # 4. Or mint a default Classic Jolly Santa voice ID and render immediately:
+  python scripts/generate_santa_clips.py --create-voice
+
+  # 5. Re-render specific clips only, or resume an interrupted batch:
+  python scripts/generate_santa_clips.py --voice-id voice_abc123 --only game-start-hohoho,peek-earned
+  python scripts/generate_santa_clips.py --voice-id voice_abc123 --skip-existing --prune-retired
+"""
+
+from __future__ import annotations
+
+import argparse
 import asyncio
+import base64
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
 from pathlib import Path
-import edge_tts
+from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
+MANIFEST_TS_PATH = ROOT / "src" / "shared" / "santaClips.ts"
 OUT_DIR = ROOT / "public" / "audio" / "santa"
-OUT_DIR.mkdir(parents=True, exist_ok=True)
+SAVED_VOICE_PATH = Path(__file__).resolve().parent / ".santa_voice_id.json"
 
-# Lively, animated, warm older gentleman game-show host voice with deeper Santa baritone & upbeat pacing!
-VOICE = "en-US-RogerNeural"
-PITCH = "-10Hz"
-RATE = "+12%"
-VOLUME = "+10%"
+DEFAULT_MODEL = "gemini-3.8-flash-tts"
 
-CLIPS = {
-    **{f"p{i}": f"Player {i}!" for i in range(1, 31)},
-    "lobby-welcome": "Welcome to the White Elephant Party! Grab your phones, scan the screen, and hop into the circle!",
-    "player-joined": "just pulled up a chair to the gift circle!",
-    "seats-locked": "Seating circle is locked in! Check your neighbors, because gifts are about to fly!",
-    "game-start-hohoho": "Ho, ho, ho! Merry Christmas everybody! Let the White Elephant Gift Exchange begin!",
-    "round-shuffle": "New round of The Shuffle! Get ready for chaos swaps and group passes!",
-    "round-middle": "Mini-games are unlocked! Time for steals and secret gift peeks!",
-    "round-finale": "Sudden Death Finale! Final steals, final chaos! Make every single move count!",
-    "bonus-deal": "Every player just got one secret Bonus Card on their phone! Save it for the perfect moment!",
-    "game-paused": "paused the game! Hold the sleigh!",
-    "game-resumed": "resumed the party! Let's keep rolling!",
-    "big-reveal": "The final bell has rung! Grab the wrapped gift in your lap! Three! Two! One! Unwrap your presents!",
-    "arcade-welcome": "Welcome to the Holiday Mini-Game Arcade! Pick any game to practice!",
-    "mic-back": "Santa is back on the microphone!",
-    "chaos-conveyor-left-1": "All aboard the Conveyor Belt! Pass your gift one seat to the left!",
-    "chaos-conveyor-left-2": "All aboard the Conveyor Belt! Pass your gift two seats to the left!",
-    "chaos-conveyor-left-3": "All aboard the Conveyor Belt! Pass your gift three seats to the left!",
-    "chaos-conveyor-right-1": "All aboard the Conveyor Belt! Pass your gift one seat to the right!",
-    "chaos-conveyor-right-2": "All aboard the Conveyor Belt! Pass your gift two seats to the right!",
-    "chaos-conveyor-right-3": "All aboard the Conveyor Belt! Pass your gift three seats to the right!",
-    "chaos-crossfire": "Cross-Fire! Look straight across the circle and trade presents with your partner!",
-    "chaos-unique-swap": "Unique Gift Swap! Check the screen, stand up if it matches you, and trade gifts!",
-    "chaos-hot-potato": "has the holiday bomb! Pass it fast before it blows!",
-    "chaos-hot-potato-boom": "Kaboom! Check your phones right now for your mandatory blast gift swaps!",
-    "chaos-padlock-pick-1": "has Padlock power! Pick any gift in the circle to lock down for this round!",
-    "chaos-padlock-pick-2": "has Padlock power! Pick any gift in the circle to lock down for two rounds!",
-    "chaos-padlock-done-1": "is padlocked tight for the rest of this round! Nobody can touch that gift!",
-    "chaos-padlock-done-2": "is padlocked tight for two rounds! Nobody can touch that gift!",
-    "challenge-1v1": "gets a one-versus-one steal challenge! Pick your opponent on your phone!",
-    "vs": "versus",
-    "announce-duel": "Duel time! Seven seconds on the clock! Play a Bonus Card now if you dare!",
-    "announce-brawl": "Group Brawl alert! Seven seconds on the clock! Play a Bonus Card now if you dare!",
-    "card-group-avoid": "activated Group Avoid and is safe from Group Brawls for two turns!",
-    "card-add-player": "played Add Player! Someone else just got dragged into the showdown!",
-    "card-join-game": "played Join Game and jumped right into the showdown!",
-    "card-reroll": "played Re-Roll! Switching to a brand new mini-game!",
-    "card-pick-game": "used Pick the Game! Get ready for their hand-picked showdown!",
-    "mg-go": "Ready, set, go! Mini-game underway!",
-    "mg-vote": "Time is up! Everybody look at the TV and vote for the winner on your phone!",
-    "mg-false-start": "flinched on red! Disqualified!",
-    "mg-defused": "snipped the right wire and defused the holiday bomb!",
-    "mg-defuse-boom": "Kaboom! The bomb exploded! Secretly pick which gift you want on your phone!",
-    "mg-defuse-sweep": "Clean sweep! All three players picked different gifts! Swap right now!",
-    "mg-defuse-tie": "It's a tie for the same gift! Shake your phones to roll the dice!",
-    "mg-defuse-first": "rolled highest and gets first pick!",
-    "wins-quick": "wins!",
-    "wins-game": "wins the mini-game! Choose your gift reward on your phone!",
-    "wins-practice": "wins the practice match! Ready for another round?",
-    "reward-stole": "stole the gift and locked it down for the rest of the round!",
-    "reward-kept": "loves their gift and locked it tight for the rest of the round!",
-    "reward-brawl-stole": "snatched a gift from the Group Brawl! Remember, brawl gifts stay unlocked!",
-    "reward-brawl-swap": "forced a mischievous gift swap between rivals!",
-    "mg-santa-toss": "Santa's Chimney Toss!",
-    "mg-present-stacker": "Gift Stacker!",
-    "rules-present-stacker": "Gift Stacker! Tap Drop to release heavy presents from the moving crane! Hold the glowing white finish line for one and a half seconds, or stack the highest gift in twenty-five seconds to win!",
-    "rules-quick-draw": "Santa Quick Draw! Hold steady on the red flag, then smash Stop the instant Santa raises the green flag!",
-    "rules-elf-assembly": "Elf Assembly Line! Drag each colored present into its matching chute, and flick black packages off the side before thirty seconds of conveyor mayhem runs out!",
-    "rules-shake-off": "The Shake Off! Shake your phone side to side as fast as you can to ring your Christmas bell! Highest number of rings in fifteen seconds wins!",
-    "rules-snowball-sniper": "Snowball Sniper! Tap the green monsters in the windows for five points, spare the elves and reindeer, and get ready for an all-out monster blitz in the final five seconds!",
-    "rules-drawing-challenge": "Christmas Draw It! Use the six holiday colors to sketch the secret Christmas scene on your phone! When time is up, everyone votes anonymously on the TV to crown the best artist!",
-    "rules-naughty-memory": "Naughty List Memory! Memorize where the candy canes, coal, and nutcrackers are hiding before the lids close! Then place the two target symbols onto every matching box — highest accuracy wins!",
-    "rules-santa-toss": "Present Toss! Pull back the slingshot next to my sleigh and use the white dotted line to aim at the glowing green chimney! Judge how far back to pull to drop each gift in, and build a streak for bonus points!",
-    "mg-snowball-sniper": "Snowball Sniper!",
-    "mg-elf-assembly": "Elf Assembly Line!",
-    "mg-unwrap-layers": "Unwrap the Layers!",
-    "mg-naughty-memory": "Naughty or Nice Memory!",
-    "mg-quick-draw": "Santa Quick Draw!",
-    "mg-shake-off": "Snowglobe Shake-Off!",
-    "mg-stop-clock": "Stop the Sleigh Clock!",
-    "mg-rps": "Elf, Reindeer, Candy Cane!",
-    "rules-rps": "Elf, Reindeer, Candy Cane! Remember: Elf rides the Reindeer, Reindeer eats the Candy Cane, and Candy Cane puts the Elf into a sugar crash! First to two wins takes the showdown!",
-    "mg-drawing-challenge": "Festive Doodle Duel!",
-    "mg-naughty-pitch": "Sell the Awful Gift!",
-    "mg-carol-mashup": "Christmas Carol Mashup!",
-    "rules-carol-mashup": "Christmas Carol Mashup! Finish the classic holiday lyric on your phone with your funniest creative twist! When everyone is done, vote anonymously for your favorite lyric!",
-    "mg-grinch-bluff": "Grinch's Bluff!",
-    "mg-holiday-trivia": "Christmas Trivia!",
-    "rules-holiday-trivia": "Christmas Trivia! Answer five rounds of multiple choice holiday questions on your phone! Every right answer earns a point, and if there is a tie at the end, you will roll two dice to crown the winner!",
-    "mg-sleigh-slalom": "Snowman Sled Run!",
-    "rules-sleigh-slalom": "Snowman Sled Run! Turn your phone sideways and tilt left and right to steer your snowman down the mountain! Rack up distance and grab floating golden bells for thirty seconds, and dodge the trees and rocks so they do not slow you down!",
-    "mg-phone-simon": "Santa Says!",
-    "mg-majority-rules": "The Funniest Elf!",
-    "rules-majority-rules": "The Funniest Elf! Answer five mischievous Christmas questions on your phone with thirty seconds per question! Then listen as each question is read out loud and vote in twenty seconds for one hundred points a vote — highest total score wins!",
-    "elf-qnum-1": "Question one!",
-    "elf-qnum-2": "Question two!",
-    "elf-qnum-3": "Question three!",
-    "elf-qnum-4": "Question four!",
-    "elf-qnum-5": "Question five!",
-    "elf-vote-now": "Twenty seconds on the clock — vote for the funniest answer now!",
-    "elf-q-0": "What did the mischievous elf leave in Santa's cookie jar?",
-    "elf-q-1": "What is the worst possible gift to bring to a White Elephant party?",
-    "elf-q-2": "What is Santa actually doing on December twenty-sixth?",
-    "elf-q-3": "What is the real reason Rudolph wasn't allowed in the reindeer games?",
-    "elf-q-4": "What is the North Pole Elf Union going on strike over this year?",
-    "elf-q-5": "What is the worst holiday cookie flavor imaginable?",
-    "elf-q-6": "What did the Grinch get written up for on his annual performance review?",
-    "elf-q-7": "What is the most awkward thing to unwrap in front of your grandparents?",
-    "elf-q-8": "What is secretly written on the very back page of Santa's Naughty List?",
-    "elf-q-9": "Why did Frosty the Snowman get kicked out of the grocery store?",
-    "elf-q-10": "What is the worst thing to hear coming from your chimney at two A M on Christmas Eve?",
-    "elf-q-11": "What did Mrs. Claus catch Santa searching on his phone?",
-    "elf-q-12": "What is a terrible new Christmas movie title that Hallmark rejected immediately?",
-    "elf-q-13": "What do the reindeer gossip about when Santa steps off the sleigh?",
-    "elf-q-14": "What is the worst substitute when you run out of wrapping paper at midnight?",
-    "elf-q-15": "What is Buddy the Elf's least popular fifth food group?",
-    "elf-q-16": "Why was the gingerbread man running away so fast?",
-    "elf-q-17": "What is the most suspicious excuse for regifting someone's present right back to them?",
-    "elf-q-18": "What happens if you microwave fruitcake from nineteen ninety-seven?",
-    "elf-q-19": "What is the worst holiday scented candle scent you could put in a guest bathroom?",
-    "elf-q-20": "What did the family cat whisper to the Christmas tree right before knocking it down?",
-    "elf-q-21": "What is a dead giveaway that the mall Santa is actually three elves in a coat?",
-    "elf-q-22": "What did Uncle Bob accidentally put in the holiday eggnog?",
-    "elf-q-23": "What is the worst thing an Elf on the Shelf could do while everyone is asleep?",
-    "elf-q-24": "Why did Santa replace coal with something even worse this year, and what is it?",
-    "elf-q-25": "What is the weirdest thing ever returned to customer service on December twenty-sixth?",
-    "elf-q-26": "What is the abominable snowman's New Year's resolution?",
-    "elf-q-27": "What is a terrible lyric to yell when you forget the words to Jingle Bells?",
-    "elf-q-28": "What did Donner say right after landing on an icy solar panel?",
-    "elf-q-29": "What is the best fake reaction when you unwrap your third pair of beige socks?",
-    "mg-pass-defuse": "Reindeer Derby!",
-    "rules-pass-defuse": "Reindeer Derby! Turn your phone sideways and line up at the Frost Peaks starting gate! Match the glowing symbol on the top wooden signboard using the arrow, X, circle, and triangle buttons — first reindeer to reach the end of the racetrack and cross the finish line wins!",
+DEFAULT_SANTA_VOICE_PROMPT = (
+    "A traditional, warm, booming, grandfatherly American Santa Claus in his late 60s. "
+    "Deep, resonant baritone chest voice with twinkling amusement, rich cozy warmth, "
+    "clear living-room articulation, and festive holiday storytelling cadence."
+)
+
+# Mapped from SantaClipMood in src/shared/santaClips.ts -> Gemini speech_metadata.style
+MOOD_STYLE_PROMPTS: dict[str, str] = {
+    "jolly": (
+        "Warm, jolly, smiling holiday party host cadence with cozy grandfatherly twinkle "
+        "and crisp, upbeat living-room clarity."
+    ),
+    "celebrate": (
+        "Joyful, booming, triumphant festive celebration with hearty belly-laugh warmth "
+        "and sparkling holiday energy."
+    ),
+    "dramatic": (
+        "Theatrical, booming North Pole announcer cadence building playful suspense "
+        "with rich grandfatherly baritone weight."
+    ),
+    "urgent": (
+        "Energetic, lively, quick-paced holiday game-show excitement while staying warm, "
+        "jolly, and resonant."
+    ),
+    "stitch": (
+        "Crisp, upbeat, warm baritone announcer callout with clean phrasing and a natural "
+        "neutral ending so it stitches smoothly with adjacent words."
+    ),
 }
 
-SEM = asyncio.Semaphore(8)
+# Warm baritone broadcast mastering chain (ffmpeg):
+# - Sub-rumble cleanup -> gentle 135Hz chest warmth -> 320Hz mud trim -> 3.4kHz TV clarity
+# - Smooth broadcast compression -> -16 LUFS loudness normalization for seamless stitching
+FFMPEG_SANTA_FILTER = (
+    "highpass=f=65,"
+    "equalizer=f=135:t=q:w=0.9:g=2.5,"
+    "equalizer=f=320:t=q:w=1.3:g=-1.5,"
+    "equalizer=f=3400:t=q:w=1.5:g=1.5,"
+    "acompressor=threshold=-18dB:ratio=2.5:attack=8:release=80:makeup=2,"
+    "loudnorm=I=-16:TP=-1.5:LRA=9"
+)
+
+RETIRED_CLIP_IDS: tuple[str, ...] = (
+    "bonus-deal",
+    "card-group-avoid",
+    "card-add-player",
+    "card-join-game",
+    "card-reroll",
+    "card-pick-game",
+    "card-saboteur",
+    "seats-locked",
+    "chaos-unique-swap",
+    "chaos-conveyor-left-1",
+    "chaos-conveyor-left-2",
+    "chaos-conveyor-left-3",
+    "chaos-conveyor-right-1",
+    "chaos-conveyor-right-2",
+    "chaos-conveyor-right-3",
+    "mg-unwrap-layers",
+    "mg-stop-clock",
+    "mg-naughty-pitch",
+    "mg-grinch-bluff",
+    "mg-phone-simon",
+    "mg-defused",
+    "mg-defuse-boom",
+    "mg-defuse-sweep",
+    "mg-defuse-first",
+)
 
 
-async def gen_one(clip_id: str, text: str) -> tuple[str, int]:
-    out_path = OUT_DIR / f"{clip_id}.mp3"
-    is_short = clip_id.startswith("p") and clip_id[1:].isdigit()
-    pitch = "-12Hz" if clip_id == "game-start-hohoho" else PITCH
-    rate = "+6%" if clip_id == "game-start-hohoho" else ("+16%" if (is_short or clip_id == "vs") else RATE)
-    async with SEM:
-        for attempt in range(3):
-            try:
-                comm = edge_tts.Communicate(text, voice=VOICE, pitch=pitch, rate=rate, volume=VOLUME)
-                await comm.save(str(out_path))
-                size = out_path.stat().st_size
-                if size > 500:
+def load_api_key() -> str | None:
+    """Resolve GEMINI_API_KEY from process env, Windows User registry (setx), or .env.local / .env."""
+    env_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    if env_key:
+        return env_key
+
+    # Pick up keys persisted via `setx GEMINI_API_KEY ...` without requiring a shell restart
+    if sys.platform == "win32":
+        try:
+            import winreg
+
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as reg_key:
+                reg_val, _ = winreg.QueryValueEx(reg_key, "GEMINI_API_KEY")
+                cleaned = str(reg_val).strip().strip('"').strip("'")
+                if cleaned:
+                    return cleaned
+        except OSError:
+            pass
+
+    for env_name in (".env.local", ".env"):
+        env_path = ROOT / env_name
+        if not env_path.is_file():
+            continue
+        for raw_line in env_path.read_text(encoding="utf-8").splitlines():
+            line = raw_line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            k, v = line.split("=", 1)
+            if k.strip() == "GEMINI_API_KEY":
+                cleaned = v.strip().strip('"').strip("'")
+                if cleaned:
+                    return cleaned
+    return None
+
+
+def resolve_ffmpeg_exe() -> str:
+    """Locate bundled imageio-ffmpeg binary first, falling back to PATH ffmpeg."""
+    try:
+        import imageio_ffmpeg  # type: ignore
+
+        exe = imageio_ffmpeg.get_ffmpeg_exe()
+        if exe and Path(exe).is_file():
+            return exe
+    except Exception:
+        pass
+
+    sys_ffmpeg = shutil.which("ffmpeg")
+    if sys_ffmpeg:
+        return sys_ffmpeg
+
+    raise RuntimeError(
+        "No ffmpeg binary found. Install imageio-ffmpeg (`pip install imageio-ffmpeg`) or ffmpeg on PATH."
+    )
+
+
+def load_manifest_from_ts(ts_path: Path = MANIFEST_TS_PATH) -> dict[str, dict[str, str]]:
+    """Parse all 137 Santa clips (p1..p30 + 107 event/rule/elf clips) from src/shared/santaClips.ts."""
+    raw = ts_path.read_text(encoding="utf-8")
+    start_marker = "// __SANTA_CLIPS_DATA_START__"
+    end_marker = "// __SANTA_CLIPS_DATA_END__"
+
+    start_idx = raw.find(start_marker)
+    end_idx = raw.find(end_marker)
+    if start_idx == -1 or end_idx == -1 or end_idx <= start_idx:
+        raise RuntimeError(f"Could not find manifest markers in {ts_path}")
+
+    block = raw[start_idx + len(start_marker) : end_idx]
+    match = re.search(r"=\s*(\{[\s\S]*\})\s*;", block)
+    if not match:
+        raise RuntimeError(f"Could not extract JSON object literal from {ts_path}")
+
+    event_clips: dict[str, dict[str, Any]] = json.loads(match.group(1))
+
+    manifest: dict[str, dict[str, str]] = {}
+    for num in range(1, 31):
+        manifest[f"p{num}"] = {
+            "text": f"Player {num}",
+            "ttsText": f"Player {num}",
+            "mood": "stitch",
+        }
+
+    for clip_id, spec in event_clips.items():
+        text = str(spec["text"])
+        tts_text = str(spec.get("ttsText") or text)
+        mood = str(spec.get("mood") or "jolly")
+        manifest[clip_id] = {
+            "text": text,
+            "ttsText": tts_text,
+            "mood": mood,
+        }
+
+    return manifest
+
+
+def extract_audio_bytes(interaction: Any) -> bytes:
+    """Extract raw audio bytes (WAV) from a Gemini Interactions API response."""
+    output_audio = getattr(interaction, "output_audio", None)
+    if output_audio is not None:
+        data = getattr(output_audio, "data", output_audio)
+        if isinstance(data, bytes):
+            return data
+        if isinstance(data, str) and data:
+            return base64.b64decode(data)
+
+    for step in getattr(interaction, "steps", None) or []:
+        if getattr(step, "type", None) != "model_output":
+            continue
+        for item in getattr(step, "content", None) or []:
+            if getattr(item, "type", None) == "audio":
+                data = getattr(item, "data", None)
+                if isinstance(data, bytes):
+                    return data
+                if isinstance(data, str) and data:
+                    return base64.b64decode(data)
+
+    raise RuntimeError("Gemini TTS interaction completed without audio output.")
+
+
+def master_wav_to_mp3(wav_bytes: bytes, out_mp3: Path, ffmpeg_exe: str) -> int:
+    """Apply warm baritone EQ + -16 LUFS broadcast normalization and encode 128 kbps mono MP3."""
+    out_mp3.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
+        tmp.write(wav_bytes)
+        tmp_wav = Path(tmp.name)
+
+    try:
+        cmd = [
+            ffmpeg_exe,
+            "-y",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-i",
+            str(tmp_wav),
+            "-af",
+            FFMPEG_SANTA_FILTER,
+            "-ac",
+            "1",
+            "-ar",
+            "44100",
+            "-c:a",
+            "libmp3lame",
+            "-b:a",
+            "128k",
+            str(out_mp3),
+        ]
+        res = subprocess.run(cmd, capture_output=True, text=True)
+        if res.returncode != 0:
+            raise RuntimeError(f"ffmpeg mastering failed for {out_mp3.name}: {res.stderr.strip()}")
+        size = out_mp3.stat().st_size
+        if size < 500:
+            raise RuntimeError(f"Mastered MP3 unexpectedly tiny ({size} bytes): {out_mp3}")
+        return size
+    finally:
+        tmp_wav.unlink(missing_ok=True)
+
+
+def create_voice_design(
+    client: Any,
+    display_name: str,
+    prompt_text: str,
+    model: str = DEFAULT_MODEL,
+) -> tuple[str, bytes | None]:
+    """Mint a persistent Gemini Voice Design persona ID (`voice_...`)."""
+    created = client.voices.create(
+        store=True,
+        voice={
+            "model": model,
+            "type": "prompted",
+            "display_name": display_name,
+            "gender": "male",
+            "language_code": "en-US",
+            "prompted": {
+                "input": prompt_text,
+            },
+        },
+    )
+    voice_id = getattr(created, "id", None) or getattr(created, "name", None)
+    if not voice_id:
+        raise RuntimeError(f"Unexpected voices.create response without id: {created}")
+
+    sample_bytes: bytes | None = None
+    sample_audio = getattr(created, "sample_audio", None)
+    if sample_audio is not None:
+        raw_data = getattr(sample_audio, "data", sample_audio)
+        if isinstance(raw_data, bytes):
+            sample_bytes = raw_data
+        elif isinstance(raw_data, str) and raw_data:
+            sample_bytes = base64.b64decode(raw_data)
+
+    return str(voice_id), sample_bytes
+
+
+def synthesize_clip_wav(
+    client: Any,
+    *,
+    model: str,
+    voice_id: str,
+    tts_text: str,
+    mood: str,
+) -> bytes:
+    """Call Gemini 3.8 Flash TTS Interactions API to synthesize one clip as WAV bytes."""
+    style = MOOD_STYLE_PROMPTS.get(mood, MOOD_STYLE_PROMPTS["jolly"])
+    interaction = client.interactions.create(
+        model=model,
+        input=[
+            {
+                "type": "user_input",
+                "content": [
+                    {
+                        "type": "text",
+                        "text": tts_text,
+                        "annotations": [
+                            {
+                                "type": "speech_metadata",
+                                "style": style,
+                            }
+                        ],
+                    }
+                ],
+            }
+        ],
+        response_format={"type": "audio"},
+        generation_config={
+            "speech_config": [
+                {"voice": voice_id},
+            ]
+        },
+    )
+    return extract_audio_bytes(interaction)
+
+
+def build_genai_client(api_key: str) -> Any:
+    try:
+        from google import genai  # type: ignore
+    except ImportError as exc:
+        raise RuntimeError(
+            "google-genai SDK is not installed. Run:\n  pip install -U google-genai"
+        ) from exc
+
+    return genai.Client(api_key=api_key, http_options={"api_version": "v1beta"})
+
+
+def resolve_voice_id(args: argparse.Namespace, client: Any | None) -> str:
+    if args.voice_id:
+        return args.voice_id.strip()
+
+    if not args.create_voice and SAVED_VOICE_PATH.is_file():
+        saved = json.loads(SAVED_VOICE_PATH.read_text(encoding="utf-8"))
+        vid = str(saved.get("voice_id") or "").strip()
+        if vid:
+            print(f"Loaded saved Santa Voice Design ID from {SAVED_VOICE_PATH.name}: {vid}")
+            return vid
+
+    if args.create_voice:
+        if client is None:
+            raise RuntimeError("Cannot --create-voice without a live Gemini client.")
+        print("Minting new Classic Jolly Santa Voice Design ID via Gemini 3.8 Flash TTS...")
+        vid, _ = create_voice_design(
+            client,
+            display_name="White Elephant Classic Jolly Santa",
+            prompt_text=DEFAULT_SANTA_VOICE_PROMPT,
+            model=args.model,
+        )
+        SAVED_VOICE_PATH.write_text(
+            json.dumps(
+                {
+                    "voice_id": vid,
+                    "model": args.model,
+                    "display_name": "White Elephant Classic Jolly Santa",
+                    "prompt": DEFAULT_SANTA_VOICE_PROMPT,
+                },
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
+        print(f"Saved new Voice Design ID to {SAVED_VOICE_PATH}: {vid}")
+        return vid
+
+    raise RuntimeError(
+        "No Santa voice ID specified.\n"
+        "  • Recommended: run `python scripts/audition_santa_gemini.py` first, then pass `--voice-id <id>`.\n"
+        "  • Or pass `--create-voice` to mint a default Classic Jolly Santa Voice Design ID now."
+    )
+
+
+async def generate_batch(
+    *,
+    client: Any,
+    ffmpeg_exe: str,
+    clips: dict[str, dict[str, str]],
+    model: str,
+    voice_id: str,
+    concurrency: int,
+    skip_existing: bool,
+) -> list[tuple[str, int]]:
+    sem = asyncio.Semaphore(max(1, concurrency))
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    completed = 0
+    total = len(clips)
+
+    async def worker(clip_id: str, spec: dict[str, str]) -> tuple[str, int]:
+        nonlocal completed
+        out_path = OUT_DIR / f"{clip_id}.mp3"
+        if skip_existing and out_path.is_file() and out_path.stat().st_size > 500:
+            completed += 1
+            return clip_id, out_path.stat().st_size
+
+        async with sem:
+            last_err: Exception | None = None
+            for attempt in range(4):
+                try:
+                    wav_bytes = await asyncio.to_thread(
+                        synthesize_clip_wav,
+                        client,
+                        model=model,
+                        voice_id=voice_id,
+                        tts_text=spec["ttsText"],
+                        mood=spec["mood"],
+                    )
+                    size = await asyncio.to_thread(master_wav_to_mp3, wav_bytes, out_path, ffmpeg_exe)
+                    completed += 1
+                    print(f"[{completed:3d}/{total}] {clip_id}.mp3 ({size / 1024:.1f} KB, mood={spec['mood']})")
                     return clip_id, size
-            except Exception as exc:
-                if attempt == 2:
-                    raise RuntimeError(f"Failed {clip_id}: {exc}") from exc
-                await asyncio.sleep(0.8 * (attempt + 1))
-    raise RuntimeError(f"Empty output for {clip_id}")
+                except Exception as exc:
+                    last_err = exc
+                    backoff = 1.5 * (2**attempt)
+                    print(f"  ! retry {attempt + 1}/4 for {clip_id}: {exc} (waiting {backoff:.1f}s)")
+                    await asyncio.sleep(backoff)
+            raise RuntimeError(f"Failed generating {clip_id} after 4 attempts: {last_err}")
+
+    return await asyncio.gather(*(worker(cid, spec) for cid, spec in clips.items()))
 
 
-async def main():
-    tasks = [gen_one(cid, text) for cid, text in CLIPS.items()]
-    results = await asyncio.gather(*tasks)
-    total_bytes = sum(sz for _, sz in results)
-    print(f"Generated {len(results)} lively Santa voice clips ({total_bytes / 1024:.1f} KB total) in {OUT_DIR}")
+def prune_retired_mp3s() -> list[str]:
+    removed: list[str] = []
+    for cid in RETIRED_CLIP_IDS:
+        p = OUT_DIR / f"{cid}.mp3"
+        if p.is_file():
+            p.unlink()
+            removed.append(p.name)
+    return removed
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Batch-render all 137 Santa voice clips via Gemini 3.8 Flash TTS + ffmpeg mastering."
+    )
+    parser.add_argument("--voice-id", help="Persistent Gemini Voice Design ID (voice_...) or prebuilt voice name.")
+    parser.add_argument(
+        "--create-voice",
+        action="store_true",
+        help="Mint and save a new Classic Jolly Santa Voice Design ID before rendering.",
+    )
+    parser.add_argument("--model", default=DEFAULT_MODEL, help=f"Gemini TTS model (default: {DEFAULT_MODEL}).")
+    parser.add_argument("--only", help="Comma-separated subset of clip IDs to render.")
+    parser.add_argument("--skip-existing", action="store_true", help="Skip clips that already have an MP3 on disk.")
+    parser.add_argument("--concurrency", type=int, default=4, help="Parallel API requests (default: 4).")
+    parser.add_argument(
+        "--prune-retired",
+        action="store_true",
+        help="Delete the 24 retired Bonus-Card / Seating-Circle / legacy MP3 files after generation.",
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Validate manifest parsing, ffmpeg binary, and cost estimate without calling the Gemini API.",
+    )
+    return parser.parse_args()
+
+
+def main() -> int:
+    args = parse_args()
+    manifest = load_manifest_from_ts()
+
+    selected = manifest
+    if args.only:
+        wanted = [item.strip() for item in args.only.split(",") if item.strip()]
+        missing = [cid for cid in wanted if cid not in manifest]
+        if missing:
+            print(f"ERROR: Unknown clip IDs: {', '.join(missing)}", file=sys.stderr)
+            return 2
+        selected = {cid: manifest[cid] for cid in wanted}
+
+    total_chars = sum(len(spec["ttsText"]) for spec in selected.values())
+    total_words = sum(len(spec["text"].split()) for spec in selected.values())
+    est_minutes = max(0.2, total_words / 150.0)
+    est_audio_tokens = est_minutes * 60.0 * 25.0
+    est_cost = (est_audio_tokens / 1_000_000.0) * 9.0 + ((total_chars / 4.0) / 1_000_000.0) * 0.5
+
+    mood_counts: dict[str, int] = {}
+    for spec in selected.values():
+        mood_counts[spec["mood"]] = mood_counts.get(spec["mood"], 0) + 1
+
+    ffmpeg_exe = resolve_ffmpeg_exe()
+
+    if args.dry_run:
+        print(f"Manifest source : {MANIFEST_TS_PATH}")
+        print(f"Output folder   : {OUT_DIR}")
+        print(f"ffmpeg binary   : {ffmpeg_exe}")
+        print(f"Model           : {args.model}")
+        print(f"Selected clips  : {len(selected)} (full manifest: {len(manifest)})")
+        print(f"Mood breakdown  : {json.dumps(mood_counts, sort_keys=True)}")
+        print(f"Total script    : {total_words} words / {total_chars} chars (~{est_minutes:.1f} min audio)")
+        print(f"Est. Gemini cost: ~${est_cost:.3f}")
+        print(f"GEMINI_API_KEY  : {'SET' if load_api_key() else 'NOT SET (set env var or .env.local before live run)'}")
+        return 0
+
+    api_key = load_api_key()
+    if not api_key:
+        print(
+            "ERROR: GEMINI_API_KEY is not set.\n"
+            "  1. Get an API key from https://aistudio.google.com/apikey\n"
+            "  2. Run: setx GEMINI_API_KEY \"AIza...\"  (or add GEMINI_API_KEY=... to .env.local)\n"
+            "  3. Install SDK: pip install -U google-genai",
+            file=sys.stderr,
+        )
+        return 3
+
+    client = build_genai_client(api_key)
+    voice_id = resolve_voice_id(args, client)
+
+    t0 = time.perf_counter()
+    print(f"Rendering {len(selected)} Santa clips via {args.model} (voice={voice_id}, concurrency={args.concurrency})...")
+    results = asyncio.run(
+        generate_batch(
+            client=client,
+            ffmpeg_exe=ffmpeg_exe,
+            clips=selected,
+            model=args.model,
+            voice_id=voice_id,
+            concurrency=args.concurrency,
+            skip_existing=args.skip_existing,
+        )
+    )
+
+    elapsed = time.perf_counter() - t0
+    total_kb = sum(sz for _, sz in results) / 1024.0
+    print(f"\nRendered {len(results)} clips ({total_kb:.1f} KB total) in {elapsed:.1f}s -> {OUT_DIR}")
+
+    if args.prune_retired:
+        removed = prune_retired_mp3s()
+        print(f"Pruned {len(removed)} retired legacy clips.")
+
+    return 0
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    raise SystemExit(main())

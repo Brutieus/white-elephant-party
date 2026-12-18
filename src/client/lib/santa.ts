@@ -1,10 +1,12 @@
-import { SANTA_CLIP_BASE_URL } from '../../shared/santaClips';
+import { SANTA_CLIP_BASE_URL, SANTA_CLIP_FALLBACKS } from '../../shared/santaClips';
 
 /**
  * Studio Static Santa Claus Voice Announcer for the Host TV Screen.
- * - Plays pre-recorded animated studio Santa MP3 clips from `/audio/santa/<id>.mp3`
+ * - Plays pre-recorded studio Santa MP3 clips from `/audio/santa/<id>.mp3`
  * - Automatically trims leading/trailing MP3 silence via Web Audio peak detection
- *   so stitched clips ("Player 4" + "wins the mini-game!") flow like one snappy sentence!
+ *   so stitched clips ("Player 4" + "wins the showdown!") flow like one natural sentence.
+ * - Triggers a soft 250ms sleigh-bell mic entrance shimmer on major dramatic/celebratory beats.
+ * - Gracefully falls back when a newly added clip MP3 has not been rendered yet.
  */
 type SantaMood = 'jolly' | 'dramatic' | 'urgent' | 'celebrate';
 
@@ -19,7 +21,30 @@ interface TrimmedClip {
   durationSec: number;
 }
 
-const AUDIO_CACHE_VERSION = 'v23';
+interface PlayClipsOptions {
+  shimmer?: boolean;
+}
+
+const AUDIO_CACHE_VERSION = 'v24';
+const SLEIGH_BELL_URL = '/audio/sfx/christmas-bell-a.wav?v=2';
+
+/** Signature clips that earn a soft sleigh-bell mic entrance shimmer. */
+const SHIMMER_TRIGGER_CLIPS = new Set<string>([
+  'game-start-hohoho',
+  'lobby-welcome',
+  'round-shuffle',
+  'round-middle',
+  'round-finale',
+  'big-reveal',
+  'peek-bonus-intro',
+  'peek-all-seen',
+  'announce-multipod',
+  'announce-bounty',
+  'pods-results',
+  'wins-game',
+  'mic-back',
+  'teams-locked',
+]);
 
 function computeTrimBounds(buffer: AudioBuffer): TrimmedClip {
   const data = buffer.getChannelData(0);
@@ -54,9 +79,12 @@ class SantaVoiceAnnouncer {
   private lastSpokenId = -1;
   private ctx: AudioContext | null = null;
   private bufferCache = new Map<string, TrimmedClip>();
+  private missingClips = new Set<string>();
+  private bellBuffer: AudioBuffer | null = null;
+  private bellLoading = false;
   private activeSources: AudioBufferSourceNode[] = [];
   private activePlaybackToken = 0;
-  private pendingUnlockClips: string[] | null = null;
+  private pendingUnlock: { clips: string[]; shimmer: boolean } | null = null;
   private statusListeners = new Set<(status: SantaVoiceStatus) => void>();
 
   constructor() {
@@ -64,18 +92,18 @@ class SantaVoiceAnnouncer {
       const unlockHandler = () => {
         if (this.ctx && this.ctx.state === 'suspended') {
           void this.ctx.resume().then(() => {
-            if (this.pendingUnlockClips && this.enabled) {
-              const clips = this.pendingUnlockClips;
-              this.pendingUnlockClips = null;
-              void this.playClips(clips);
+            if (this.pendingUnlock && this.enabled) {
+              const { clips, shimmer } = this.pendingUnlock;
+              this.pendingUnlock = null;
+              void this.playClips(clips, { shimmer });
             } else if (this.status.mode === 'autoplay-blocked') {
               this.setStatus({ mode: 'ready' });
             }
           });
-        } else if (this.pendingUnlockClips && this.enabled) {
-          const clips = this.pendingUnlockClips;
-          this.pendingUnlockClips = null;
-          void this.playClips(clips);
+        } else if (this.pendingUnlock && this.enabled) {
+          const { clips, shimmer } = this.pendingUnlock;
+          this.pendingUnlock = null;
+          void this.playClips(clips, { shimmer });
         }
       };
       window.addEventListener('pointerdown', unlockHandler);
@@ -103,44 +131,136 @@ class SantaVoiceAnnouncer {
         this.ctx = new AudioCtx();
       }
     }
+    if (this.ctx && !this.bellBuffer && !this.bellLoading) {
+      this.preloadSleighBell(this.ctx);
+    }
     return this.ctx;
   }
 
-  private async loadClip(clipId: string): Promise<TrimmedClip | null> {
+  private preloadSleighBell(ctx: AudioContext) {
+    this.bellLoading = true;
+    void fetch(SLEIGH_BELL_URL)
+      .then((res) => (res.ok ? res.arrayBuffer() : null))
+      .then((arr) => (arr ? ctx.decodeAudioData(arr.slice(0)) : null))
+      .then((decoded) => {
+        if (decoded) this.bellBuffer = decoded;
+      })
+      .catch(() => {
+        // Fallback synthesized shimmer will be used cleanly
+      })
+      .finally(() => {
+        this.bellLoading = false;
+      });
+  }
+
+  /**
+   * Subtle 250ms sleigh-bell entrance shimmer (~18% gain, high-passed above 1.4kHz)
+   * so Santa's warm baritone blooms cleanly right behind the festive sparkle.
+   */
+  private playSleighBellShimmer(ctx: AudioContext, startAt: number) {
+    try {
+      if (this.bellBuffer) {
+        const src = ctx.createBufferSource();
+        src.buffer = this.bellBuffer;
+
+        const filter = ctx.createBiquadFilter();
+        filter.type = 'highpass';
+        filter.frequency.setValueAtTime(1400, startAt);
+
+        const gain = ctx.createGain();
+        gain.gain.setValueAtTime(0.0001, startAt);
+        gain.gain.linearRampToValueAtTime(0.18, startAt + 0.025);
+        gain.gain.exponentialRampToValueAtTime(0.0001, startAt + 0.26);
+
+        src.connect(filter);
+        filter.connect(gain);
+        gain.connect(ctx.destination);
+
+        const dur = Math.min(0.28, this.bellBuffer.duration);
+        src.start(startAt, 0, dur);
+        return;
+      }
+
+      // Soft synthesized sparkle triad fallback (E6 - G#6 - B6) if WAV not yet decoded
+      const notes = [1318.51, 1661.22, 1975.53];
+      notes.forEach((freq, idx) => {
+        const t0 = startAt + idx * 0.045;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq, t0);
+        gain.gain.setValueAtTime(0.0001, t0);
+        gain.gain.linearRampToValueAtTime(0.055, t0 + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.17);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(t0);
+        osc.stop(t0 + 0.19);
+      });
+    } catch {
+      // Never allow decorative shimmer errors to block Santa speech
+    }
+  }
+
+  private async fetchAndDecode(clipId: string, ctx: AudioContext): Promise<TrimmedClip | null> {
     const cached = this.bufferCache.get(clipId);
     if (cached) return cached;
-
-    const ctx = this.getAudioContext();
-    if (!ctx) return null;
+    if (this.missingClips.has(clipId)) return null;
 
     try {
       const res = await fetch(`${SANTA_CLIP_BASE_URL}/${encodeURIComponent(clipId)}.mp3?v=${AUDIO_CACHE_VERSION}`);
-      if (!res.ok) return null;
+      const contentType = (res.headers.get('content-type') || '').toLowerCase();
+      if (!res.ok || contentType.includes('text/html')) {
+        this.missingClips.add(clipId);
+        return null;
+      }
       const arr = await res.arrayBuffer();
       const decoded = await ctx.decodeAudioData(arr.slice(0));
       const trimmed = computeTrimBounds(decoded);
       this.bufferCache.set(clipId, trimmed);
       return trimmed;
     } catch {
+      this.missingClips.add(clipId);
       return null;
     }
+  }
+
+  private async loadClip(clipId: string): Promise<TrimmedClip | null> {
+    const ctx = this.getAudioContext();
+    if (!ctx) return null;
+
+    const primary = await this.fetchAndDecode(clipId, ctx);
+    if (primary) return primary;
+
+    // Graceful fallback if a newly added v24 clip has not been batch-rendered yet
+    const fallbackId = SANTA_CLIP_FALLBACKS[clipId];
+    if (fallbackId && fallbackId !== clipId) {
+      return this.fetchAndDecode(fallbackId, ctx);
+    }
+    return null;
+  }
+
+  private shouldTriggerShimmer(mood: SantaMood, clips: string[]): boolean {
+    if (mood === 'celebrate' || mood === 'dramatic') return true;
+    return clips.some((id) => SHIMMER_TRIGGER_CLIPS.has(id));
   }
 
   speak(id: number, text: string, mood: SantaMood = 'jolly', clips?: string[]) {
     if (!this.enabled || id === this.lastSpokenId) return;
     this.lastSpokenId = id;
     if (clips && clips.length > 0) {
-      void this.playClips(clips);
+      const shimmer = this.shouldTriggerShimmer(mood, clips);
+      void this.playClips(clips, { shimmer });
     } else if (text.trim()) {
-      void this.playClips(['lobby-welcome']);
+      void this.playClips(['lobby-welcome'], { shimmer: mood === 'celebrate' || mood === 'dramatic' });
     }
-    void mood;
   }
 
-  async playClips(clips: string[]) {
+  async playClips(clips: string[], options?: PlayClipsOptions) {
     if (!this.enabled || typeof window === 'undefined' || clips.length === 0) return;
     this.stop();
 
+    const shimmer = options?.shimmer ?? clips.some((id) => SHIMMER_TRIGGER_CLIPS.has(id));
     const token = ++this.activePlaybackToken;
     const ctx = this.getAudioContext();
     if (!ctx) return;
@@ -154,7 +274,7 @@ class SantaVoiceAnnouncer {
     }
 
     if (ctx.state === 'suspended') {
-      this.pendingUnlockClips = [...clips];
+      this.pendingUnlock = { clips: [...clips], shimmer };
       this.setStatus({
         mode: 'autoplay-blocked',
         detail: 'Click anywhere or click Santa to unlock audio',
@@ -169,7 +289,14 @@ class SantaVoiceAnnouncer {
     if (readyClips.length === 0) return;
 
     this.setStatus({ mode: 'speaking' });
-    let startAt = ctx.currentTime + 0.02;
+    const now = ctx.currentTime + 0.02;
+    let startAt = now;
+    if (shimmer) {
+      this.playSleighBellShimmer(ctx, now);
+      // 110ms pre-roll lets the delicate sleigh-bell sparkle open the mic before Santa speaks
+      startAt = now + 0.11;
+    }
+
     const sources: AudioBufferSourceNode[] = [];
 
     readyClips.forEach((clip, idx) => {
@@ -196,7 +323,7 @@ class SantaVoiceAnnouncer {
 
   stop() {
     this.activePlaybackToken++;
-    this.pendingUnlockClips = null;
+    this.pendingUnlock = null;
     for (const src of this.activeSources) {
       try {
         src.onended = null;

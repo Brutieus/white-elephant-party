@@ -85,10 +85,14 @@ const NATIVE_CHIMNEYS: NativeChimneySpec[] = [
 ];
 
 const GIFT_SPRITE_SRCS = [
-  '/art/toss-gift-red.png',
-  '/art/toss-gift-green.png',
-  '/art/toss-gift-blue.png',
-  '/art/toss-gift-gold.png',
+  '/art/gifts/gift-box-1.png',
+  '/art/gifts/gift-box-2.png',
+  '/art/gifts/gift-box-3.png',
+  '/art/gifts/gift-box-4.png',
+  '/art/gifts/gift-box-5.png',
+  '/art/gifts/gift-box-6.png',
+  '/art/gifts/gift-box-7.png',
+  '/art/gifts/gift-box-8.png',
 ];
 
 const TOSS_RULES = [
@@ -267,19 +271,21 @@ export function SantaToss({
     let currentScore = 0;
     let currentStreak = 0;
     let localFinished = false;
+    let shotSeq = 0;
 
     const totalDurationMs = mg?.gameDurationMs || 30000;
     const matchStartPerf = performance.now();
 
-    const reportScoreNow = (markFinished = false) => {
+    const reportScoreNow = (markFinished = false, shotTag = '') => {
+      const base =
+        currentStreak >= 2
+          ? `${currentScore} pts (${currentStreak}x)`
+          : `${currentScore} pts`;
       sendRef.current({
         type: 'mg-score',
         score: currentScore,
         finished: markFinished,
-        statusText:
-          currentStreak >= 2
-            ? `${currentScore} pts (🔥${currentStreak}x)`
-            : `${currentScore} pts`,
+        statusText: shotTag ? `${base} ${shotTag}` : base,
       });
     };
 
@@ -547,12 +553,19 @@ export function SantaToss({
       }
     };
 
-    const registerMiss = (mx: number, my: number, label = 'MISS!') => {
+    const registerMiss = (
+      mx: number,
+      my: number,
+      label = 'MISS!',
+      missChimneyIdx = targetChimneyIdx
+    ) => {
       if (currentStreak > 0) {
         currentStreak = 0;
         setStreak(0);
-        reportScoreNow(false);
       }
+      shotSeq += 1;
+      const tag = `[S:${shotSeq}:${label === 'RIM!' ? 'RIM' : 'MISS'}:${missChimneyIdx}:0]`;
+      reportScoreNow(false, tag);
       popups.push({
         x: Math.max(48, Math.min(W - 48, mx)),
         y: Math.max(60, Math.min(H - 120, my)),
@@ -629,13 +642,15 @@ export function SantaToss({
 
             if (normDist <= 1.24) {
               // SWISH / SNOWY-RIM FUNNEL-IN! Present drops smoothly down inside the attached brick chimney!
+              const hitChimneyIdx = targetChimneyIdx;
               t.state = 'sinking';
-              t.sinkChimneyIdx = targetChimneyIdx;
+              t.sinkChimneyIdx = hitChimneyIdx;
               t.sinkProgress = 0;
 
               currentStreak += 1;
               const ptsEarned = currentStreak >= 5 ? 3 : currentStreak >= 2 ? 2 : 1;
               currentScore += ptsEarned;
+              shotSeq += 1;
 
               setStreak(currentStreak);
               setScore(currentScore);
@@ -648,9 +663,9 @@ export function SantaToss({
                 text: `+${ptsEarned}`,
                 sub:
                   currentStreak >= 5
-                    ? `🎅 ${currentStreak}x STREAK!`
+                    ? `SANTA ${currentStreak}x STREAK!`
                     : currentStreak >= 2
-                      ? `🔥 ${currentStreak}x STREAK!`
+                      ? `${currentStreak}x STREAK!`
                       : undefined,
                 color: currentStreak >= 5 ? '#f87171' : '#fde047',
                 alpha: 1,
@@ -658,22 +673,22 @@ export function SantaToss({
               });
 
               // Bounce the glowing green halo immediately to another house's chimney!
-              targetChimneyIdx = pickNextChimney(targetChimneyIdx);
-              reportScoreNow(false);
+              targetChimneyIdx = pickNextChimney(hitChimneyIdx);
+              reportScoreNow(false, `[S:${shotSeq}:HIT:${hitChimneyIdx}:${ptsEarned}]`);
             } else if (normDist <= 1.5 && u >= 0.97) {
               // Clipped the outer brick edge of the chimney -> physical rim bounce!
               t.state = 'bounced';
               t.bvx = (dx >= 0 ? 1 : -1) * (85 + Math.random() * 50);
               t.bvy = -drawH * 0.16;
               sfx.boxThud(1.1);
-              registerMiss(targetCh.cx, targetCh.cy - 14, 'RIM!');
+              registerMiss(targetCh.cx, targetCh.cy - 14, 'RIM!', targetChimneyIdx);
             }
           }
 
           // Missed the target chimney -> lands in the snow at `u >= 1.16`
           if (t.state === 'flying' && (u >= 1.16 || t.x < -50 || t.x > W + 50 || t.y > H + 50)) {
             sfx.pop();
-            registerMiss(t.x, t.y - 10, 'MISS!');
+            registerMiss(t.x, t.y - 10, 'MISS!', targetChimneyIdx);
             activeThrow = null;
             readyPop = 0;
           }
@@ -1076,7 +1091,7 @@ export function SantaToss({
             <span>{isSantaRedStreak ? '3 PTS / GIFT' : streak >= 2 ? '2 PTS / GIFT' : 'STREAK'}</span>
           </div>
           <div className="font-display text-xl font-extrabold leading-tight text-white tabular-nums">
-            {streak} {streak >= 5 ? '🎅' : streak >= 2 ? '🔥' : ''}
+            {streak}{streak >= 2 ? 'x' : ''}
           </div>
         </motion.div>
       </div>

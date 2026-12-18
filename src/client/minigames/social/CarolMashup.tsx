@@ -4,6 +4,7 @@ import type { ClientMessage, MiniGameState, RoomState } from '../../../shared/ty
 import { sfx } from '../../lib/sound';
 import { PlayerAvatar } from '../../components/PlayerAvatar';
 import { MiniGameStartModal } from '../../components/MiniGameStartModal';
+import { MayhemWoodButton } from '../../components/MayhemWoodUI';
 
 interface Props {
   state: RoomState;
@@ -196,14 +197,17 @@ export function CarolMashup({
               />
             </div>
 
-            {/* Chunky 3D Glossy Green Button (Matching Reference 'PLAY' / 'Easy' Button!) */}
-            <button
+            {/* Painted 3D Green Submit Button */}
+            <MayhemWoodButton
               type="submit"
+              variant="green"
+              size="md"
               disabled={!text.trim()}
-              className="w-full h-13 rounded-2xl bg-gradient-to-b from-[#4ec25e] via-[#359e44] to-[#22732d] border-2 border-[#a7f3d0]/80 shadow-[0_5px_0_#14461b,0_12px_24px_rgba(0,0,0,0.55)] active:translate-y-0.5 disabled:opacity-55 font-display text-lg font-extrabold text-white tracking-wide inline-flex items-center justify-center gap-2"
+              className="w-full"
             >
-              <Send className="h-4 w-4" /> Submit Lyric
-            </button>
+              <Send className="h-4 w-4" />
+              <span>Submit Lyric</span>
+            </MayhemWoodButton>
           </form>
         )}
       </div>

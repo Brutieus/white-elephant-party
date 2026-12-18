@@ -301,7 +301,7 @@ export function SleighSlalomHostOverlay({ state }: SleighSlalomHostOverlayProps)
 
                       <div className="mt-1 rounded-full bg-black/35 px-2.5 py-0.5 text-[10px] font-extrabold text-amber-100/90 inline-flex items-center gap-1">
                         <Mountain className="h-3 w-3 text-sky-200" />
-                        <span>{statusStr && statusStr.includes('m') ? statusStr : '0m · 🔔 0'}</span>
+                        <span>{statusStr && statusStr.includes('m') ? statusStr : '0m · 0 bells'}</span>
                       </div>
                     </div>
                   </motion.div>

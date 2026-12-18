@@ -1,0 +1,306 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Santa Voice Design Audition — Gemini 3.8 Flash TTS</title>
+  <style>
+    :root {
+      --bg: #120c09;
+      --panel: #221611;
+      --border: #5a3c28;
+      --gold: #f5c66c;
+      --cream: #fdf6e9;
+      --muted: #cbb9a4;
+      --red: #b92b27;
+      --green: #1f7a4c;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 28px 20px 56px;
+      background: radial-gradient(circle at top, #2d1810 0%, var(--bg) 65%);
+      color: var(--cream);
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    }
+    .wrap { max-width: 1240px; margin: 0 auto; }
+    header { text-align: center; margin-bottom: 28px; }
+    header h1 { margin: 0 0 8px; color: var(--gold); font-size: 2rem; }
+    header p { margin: 0; color: var(--muted); }
+    .baseline {
+      margin: 0 auto 24px;
+      padding: 16px 20px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px dashed var(--border);
+      border-radius: 14px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+      gap: 20px;
+    }
+    .card {
+      background: var(--panel);
+      border: 2px solid var(--border);
+      border-radius: 18px;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+    }
+    .card-head h2 { margin: 0 0 6px; color: var(--gold); font-size: 1.25rem; }
+    .tagline { margin: 0 0 10px; color: var(--muted); font-size: 0.92rem; line-height: 1.4; }
+    .voice-pill {
+      display: inline-block;
+      background: rgba(245, 198, 108, 0.12);
+      border: 1px solid rgba(245, 198, 108, 0.35);
+      border-radius: 999px;
+      padding: 4px 12px;
+      font-size: 0.8rem;
+      color: var(--gold);
+    }
+    .sample {
+      background: rgba(0, 0, 0, 0.28);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 12px;
+      padding: 12px;
+    }
+    .sample-label { font-weight: 700; font-size: 0.88rem; margin-bottom: 4px; color: #ffe7b8; }
+    .script { margin: 0 0 10px; font-size: 0.85rem; color: var(--muted); line-height: 1.35; }
+    audio { width: 100%; height: 36px; }
+    .stitch-row { display: flex; gap: 10px; align-items: center; }
+    .btn {
+      border: none;
+      border-radius: 10px;
+      padding: 9px 14px;
+      font-weight: 700;
+      cursor: pointer;
+      color: #fff;
+      background: linear-gradient(180deg, #27995e, var(--green));
+    }
+    .btn:hover { filter: brightness(1.08); }
+    .choose-box {
+      margin-top: auto;
+      padding-top: 12px;
+      border-top: 1px solid rgba(255, 255, 255, 0.1);
+    }
+    .choose-label { font-size: 0.82rem; color: var(--gold); margin-bottom: 6px; font-weight: 600; }
+    .cmd-row {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      background: #120b08;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px 10px;
+    }
+    .cmd-row code {
+      font-size: 0.78rem;
+      color: #bfe8cf;
+      overflow-x: auto;
+      white-space: nowrap;
+      flex: 1;
+    }
+    .copy-btn { background: linear-gradient(180deg, #d93b36, var(--red)); padding: 6px 12px; font-size: 0.8rem; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>🎅 Santa Voice Design Audition Studio</h1>
+      <p>Model: <code>gemini-3.8-flash-tts</code> · Mastered at -16 LUFS / 128 kbps MP3 · Compare all 3 personas side-by-side</p>
+    </header>
+
+    <section class="baseline">
+      <div>
+        <strong>Current Baseline (Old Edge-TTS <code>RogerNeural +12%</code>):</strong>
+        <span style="color: var(--muted);">Listen first so you can hear the upgrade!</span>
+      </div>
+      <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+        <audio controls preload="none" src="/audio/santa/game-start-hohoho.mp3" style="width:240px;"></audio>
+        <button class="btn" style="background:#5a3c28;" onclick="playStitched('/audio/santa/p4.mp3', '/audio/santa/wins-game.mp3', this)">
+          ▶ Old Stitched P4
+        </button>
+      </div>
+    </section>
+
+    <main class="grid">
+      
+            <article class="card">
+              <div class="card-head">
+                <h2>Persona A — Classic Jolly Grandfather</h2>
+                <p class="tagline">Warm, rosy-cheeked traditional Santa with gentle twinkling amusement &amp; clear living-room diction.</p>
+                <div class="voice-pill">Voice ID: <code>voice_2opcn0ig62yu</code></div>
+              </div>
+
+              <div class="sample">
+                <div class="sample-label">1. Signature Laugh &amp; Warmth (<code>game-start-hohoho</code>)</div>
+                <p class="script">"Ho, ho, ho! Merry Christmas, everybody! Grab your cocoa and let the White Elephant Gift Exchange begin!"</p>
+                <audio controls preload="none" src="/audio/santa-audition/classic-jolly-grandfather/game-start-hohoho.mp3"></audio>
+              </div>
+
+              <div class="sample">
+                <div class="sample-label">2. Live 35ms Stitch Test (<code>p4</code> + <code>wins-game</code>)</div>
+                <p class="script">"Player 4" + "wins the showdown! Choose your gift reward on your phone!"</p>
+                <div class="stitch-row">
+                  <button class="btn stitch-btn" onclick="playStitched('/audio/santa-audition/classic-jolly-grandfather/p4.mp3', '/audio/santa-audition/classic-jolly-grandfather/wins-game.mp3', this)">
+                    ▶ Play Live Stitched Sentence
+                  </button>
+                </div>
+              </div>
+
+              <div class="sample">
+                <div class="sample-label">3. Tightened 6s Rule Cadence (<code>rules-santa-toss</code>)</div>
+                <p class="script">"Present Toss! Pull back my sleigh&#x27;s slingshot, aim the dotted arc, and drop gifts down the glowing green chimney! Build a streak to win!"</p>
+                <audio controls preload="none" src="/audio/santa-audition/classic-jolly-grandfather/rules-santa-toss.mp3"></audio>
+              </div>
+
+              <div class="choose-box">
+                <div class="choose-label">Love this Santa? Run the full 137-clip batch (~$0.15):</div>
+                <div class="cmd-row">
+                  <code>python scripts/generate_santa_clips.py --voice-id voice_2opcn0ig62yu</code>
+                  <button class="btn copy-btn" data-cmd="python scripts/generate_santa_clips.py --voice-id voice_2opcn0ig62yu" onclick="copyCmd(this, this.dataset.cmd)">Copy</button>
+                </div>
+              </div>
+            </article>
+            
+            <article class="card">
+              <div class="card-head">
+                <h2>Persona B — Booming Theatrical St. Nick</h2>
+                <p class="tagline">Larger-than-life storybook Santa with commanding bass-baritone resonance &amp; big holiday showmanship.</p>
+                <div class="voice-pill">Voice ID: <code>voice_6ryds3npvjs2</code></div>
+              </div>
+
+              <div class="sample">
+                <div class="sample-label">1. Signature Laugh &amp; Warmth (<code>game-start-hohoho</code>)</div>
+                <p class="script">"Ho, ho, ho! Merry Christmas, everybody! Grab your cocoa and let the White Elephant Gift Exchange begin!"</p>
+                <audio controls preload="none" src="/audio/santa-audition/booming-theatrical-st-nick/game-start-hohoho.mp3"></audio>
+              </div>
+
+              <div class="sample">
+                <div class="sample-label">2. Live 35ms Stitch Test (<code>p4</code> + <code>wins-game</code>)</div>
+                <p class="script">"Player 4" + "wins the showdown! Choose your gift reward on your phone!"</p>
+                <div class="stitch-row">
+                  <button class="btn stitch-btn" onclick="playStitched('/audio/santa-audition/booming-theatrical-st-nick/p4.mp3', '/audio/santa-audition/booming-theatrical-st-nick/wins-game.mp3', this)">
+                    ▶ Play Live Stitched Sentence
+                  </button>
+                </div>
+              </div>
+
+              <div class="sample">
+                <div class="sample-label">3. Tightened 6s Rule Cadence (<code>rules-santa-toss</code>)</div>
+                <p class="script">"Present Toss! Pull back my sleigh&#x27;s slingshot, aim the dotted arc, and drop gifts down the glowing green chimney! Build a streak to win!"</p>
+                <audio controls preload="none" src="/audio/santa-audition/booming-theatrical-st-nick/rules-santa-toss.mp3"></audio>
+              </div>
+
+              <div class="choose-box">
+                <div class="choose-label">Love this Santa? Run the full 137-clip batch (~$0.15):</div>
+                <div class="cmd-row">
+                  <code>python scripts/generate_santa_clips.py --voice-id voice_6ryds3npvjs2</code>
+                  <button class="btn copy-btn" data-cmd="python scripts/generate_santa_clips.py --voice-id voice_6ryds3npvjs2" onclick="copyCmd(this, this.dataset.cmd)">Copy</button>
+                </div>
+              </div>
+            </article>
+            
+            <article class="card">
+              <div class="card-head">
+                <h2>Persona C — Warm Fireside Storyteller</h2>
+                <p class="tagline">Velvety, cozy hearthside Santa with playful mischievous sparkle and unhurried golden warmth.</p>
+                <div class="voice-pill">Voice ID: <code>voice_ps9q8n8izgee</code></div>
+              </div>
+
+              <div class="sample">
+                <div class="sample-label">1. Signature Laugh &amp; Warmth (<code>game-start-hohoho</code>)</div>
+                <p class="script">"Ho, ho, ho! Merry Christmas, everybody! Grab your cocoa and let the White Elephant Gift Exchange begin!"</p>
+                <audio controls preload="none" src="/audio/santa-audition/warm-fireside-storyteller/game-start-hohoho.mp3"></audio>
+              </div>
+
+              <div class="sample">
+                <div class="sample-label">2. Live 35ms Stitch Test (<code>p4</code> + <code>wins-game</code>)</div>
+                <p class="script">"Player 4" + "wins the showdown! Choose your gift reward on your phone!"</p>
+                <div class="stitch-row">
+                  <button class="btn stitch-btn" onclick="playStitched('/audio/santa-audition/warm-fireside-storyteller/p4.mp3', '/audio/santa-audition/warm-fireside-storyteller/wins-game.mp3', this)">
+                    ▶ Play Live Stitched Sentence
+                  </button>
+                </div>
+              </div>
+
+              <div class="sample">
+                <div class="sample-label">3. Tightened 6s Rule Cadence (<code>rules-santa-toss</code>)</div>
+                <p class="script">"Present Toss! Pull back my sleigh&#x27;s slingshot, aim the dotted arc, and drop gifts down the glowing green chimney! Build a streak to win!"</p>
+                <audio controls preload="none" src="/audio/santa-audition/warm-fireside-storyteller/rules-santa-toss.mp3"></audio>
+              </div>
+
+              <div class="choose-box">
+                <div class="choose-label">Love this Santa? Run the full 137-clip batch (~$0.15):</div>
+                <div class="cmd-row">
+                  <code>python scripts/generate_santa_clips.py --voice-id voice_ps9q8n8izgee</code>
+                  <button class="btn copy-btn" data-cmd="python scripts/generate_santa_clips.py --voice-id voice_ps9q8n8izgee" onclick="copyCmd(this, this.dataset.cmd)">Copy</button>
+                </div>
+              </div>
+            </article>
+            
+    </main>
+  </div>
+
+  <script>
+    let sharedCtx = null;
+    function getCtx() {
+      if (!sharedCtx) sharedCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (sharedCtx.state === 'suspended') sharedCtx.resume();
+      return sharedCtx;
+    }
+    function trimBounds(buffer) {
+      const data = buffer.getChannelData(0);
+      const sr = buffer.sampleRate;
+      let start = 0, end = data.length;
+      for (let i = 0; i < data.length; i++) {
+        if (Math.abs(data[i]) > 0.012) { start = Math.max(0, i - Math.floor(sr * 0.015)); break; }
+      }
+      for (let i = data.length - 1; i > start; i--) {
+        if (Math.abs(data[i]) > 0.012) { end = Math.min(data.length, i + Math.floor(sr * 0.04)); break; }
+      }
+      return { buffer, offset: start / sr, dur: Math.max(0.08, (end - start) / sr) };
+    }
+    async function playStitched(urlA, urlB, btn) {
+      const oldLabel = btn.textContent;
+      btn.textContent = 'Playing...';
+      btn.disabled = true;
+      try {
+        const ctx = getCtx();
+        const [a, b] = await Promise.all([urlA, urlB].map(async (u) => {
+          const r = await fetch(u);
+          if (!r.ok) throw new Error('HTTP ' + r.status);
+          return trimBounds(await ctx.decodeAudioData(await r.arrayBuffer()));
+        }));
+        const t0 = ctx.currentTime + 0.02;
+        const s1 = ctx.createBufferSource();
+        s1.buffer = a.buffer;
+        s1.connect(ctx.destination);
+        s1.start(t0, a.offset, a.dur);
+
+        const s2 = ctx.createBufferSource();
+        s2.buffer = b.buffer;
+        s2.connect(ctx.destination);
+        s2.start(t0 + a.dur + 0.035, b.offset, b.dur);
+        s2.onended = () => { btn.textContent = oldLabel; btn.disabled = false; };
+      } catch (err) {
+        btn.textContent = 'Error: ' + err.message;
+        setTimeout(() => { btn.textContent = oldLabel; btn.disabled = false; }, 2200);
+      }
+    }
+    async function copyCmd(btn, cmd) {
+      await navigator.clipboard.writeText(cmd);
+      const old = btn.textContent;
+      btn.textContent = 'Copied!';
+      setTimeout(() => btn.textContent = old, 1500);
+    }
+  </script>
+</body>
+</html>

@@ -16,17 +16,20 @@ interface Props {
 
 const SHAKE_OFF_RULES = [
   {
-    icon: '📱',
+    icon: '',
+    iconSrc: '/art/ui/phone-icons/phone-portrait-shake.png',
     title: 'Shake Side-to-Side',
     desc: 'Shake your phone left & right to swing and ring the golden Christmas bell (+1 ring per shake)!',
   },
   {
-    icon: '🔔',
+    icon: '',
+    iconSrc: '/art/slalom-bell.png',
     title: 'Backup Bell Button',
     desc: 'Can’t shake right now? Use the small backup bell button at the bottom of your screen!',
   },
   {
-    icon: '👑',
+    icon: '',
+    iconSrc: '/art/ui/game-kit/trophy-superlative-3d.png',
     title: 'Most Rings in 15s Wins',
     desc: 'Watch the Host TV to see who takes the lead live! Highest total rings wins the gift steal!',
   },
@@ -314,7 +317,7 @@ export function ShakeOff({
             type: 'mg-score',
             score: count,
             finished: true,
-            statusText: `${count} ${count === 1 ? 'ring' : 'rings'} 🔔`,
+            statusText: `${count} ${count === 1 ? 'ring' : 'rings'}`,
           });
         }
         return;
@@ -361,7 +364,7 @@ export function ShakeOff({
           type: 'mg-score',
           score: count,
           finished: false,
-          statusText: `${count} ${count === 1 ? 'ring' : 'rings'} 🔔`,
+          statusText: `${count} ${count === 1 ? 'ring' : 'rings'}`,
         });
       }
     };
@@ -387,7 +390,7 @@ export function ShakeOff({
           type: 'mg-score',
           score: count,
           finished: true,
-          statusText: `${count} ${count === 1 ? 'ring' : 'rings'} 🔔`,
+          statusText: `${count} ${count === 1 ? 'ring' : 'rings'}`,
         });
       } else if (!localFinished && count !== lastReportedCount && nowPerf - lastReportPerf >= 150) {
         lastReportPerf = nowPerf;
@@ -396,7 +399,7 @@ export function ShakeOff({
           type: 'mg-score',
           score: count,
           finished: false,
-          statusText: `${count} ${count === 1 ? 'ring' : 'rings'} 🔔`,
+          statusText: `${count} ${count === 1 ? 'ring' : 'rings'}`,
         });
       }
 
@@ -651,7 +654,7 @@ export function ShakeOff({
           type: 'mg-score',
           score: count,
           finished: false,
-          statusText: `${count} ${count === 1 ? 'ring' : 'rings'} 🔔`,
+          statusText: `${count} ${count === 1 ? 'ring' : 'rings'}`,
         });
       }
     };
@@ -716,7 +719,7 @@ export function ShakeOff({
               onClick={requestMotionPermission}
               className="rounded-full bg-amber-400 px-4 py-1.5 text-xs font-extrabold text-amber-950 shadow-lg"
             >
-              📱 Tap Once to Enable iPhone Motion Sensor
+              Tap Once to Enable iPhone Motion Sensor
             </button>
           )}
 

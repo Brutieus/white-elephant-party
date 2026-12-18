@@ -212,7 +212,11 @@ export function DrawingHostOverlay({ state, myPlayerId, onVote }: DrawingHostOve
           {/* Fluffy Snow Caps & Santa Hat */}
           <div className="absolute -top-2.5 left-6 h-4 w-36 rounded-full bg-[#f1f5f9] border-b-2 border-[#cbd5e1] shadow" />
           <div className="absolute -top-2.5 right-6 h-4 w-28 rounded-full bg-[#f1f5f9] border-b-2 border-[#cbd5e1] shadow" />
-          <span className="absolute -top-5 right-36 text-3xl drop-shadow">🎅</span>
+          <img
+            src="/art/avatars/santa.jpg"
+            alt=""
+            className="pointer-events-none absolute -top-5 right-32 h-10 w-10 rounded-full border-2 border-amber-300 object-cover drop-shadow"
+          />
 
           <div className="flex items-center justify-between gap-4">
             <div className="inline-flex items-center gap-1.5 rounded-full bg-black/30 border border-amber-200/40 px-3 py-1 text-xs font-extrabold uppercase tracking-wider text-amber-200 shrink-0">
@@ -278,7 +282,7 @@ export function DrawingHostOverlay({ state, myPlayerId, onVote }: DrawingHostOve
                   )}
                   {canInteractiveVote && isMyPick && (
                     <span className="rounded-full bg-emerald-500 px-2 py-0.5 text-[10px] font-extrabold uppercase text-emerald-950">
-                      ✓ Picked
+                      Picked
                     </span>
                   )}
                 </div>

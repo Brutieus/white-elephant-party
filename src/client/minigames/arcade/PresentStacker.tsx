@@ -122,19 +122,25 @@ function draw3DPresent(
 ) {
   const hw = w / 2;
   const hh = h / 2;
-  const r = Math.min(5, w * 0.08);
-
-  // Base 3D beveled box body
-  const grad = ctx.createLinearGradient(-hw, -hh, hw, hh);
-  grad.addColorStop(0, style.bg);
-  grad.addColorStop(1, style.bgDark);
+  const r = Math.min(4.5, w * 0.065);
+  const lidH = Math.max(6, h * 0.28);
+  const lidOverhang = Math.max(1.5, Math.min(3.5, w * 0.028));
 
   ctx.save();
-  roundedRectPath(ctx, -hw, -hh, w, h, r);
-  ctx.fillStyle = grad;
-  ctx.fill();
 
-  // Clip inside box for holiday wrapping paper patterns
+  // 1. Lower 3D Box Body (side-lit shading for strong 3D depth with dead-flat bottom)
+  const bodyTop = -hh + lidH * 0.55;
+  const bodyH = h - lidH * 0.55;
+  const sideGrad = ctx.createLinearGradient(-hw, 0, hw, 0);
+  sideGrad.addColorStop(0, style.bg);
+  sideGrad.addColorStop(0.22, style.bg);
+  sideGrad.addColorStop(0.75, style.bgDark);
+  sideGrad.addColorStop(1, style.bgDark);
+
+  ctx.save();
+  roundedRectPath(ctx, -hw, bodyTop, w, bodyH, r);
+  ctx.fillStyle = sideGrad;
+  ctx.fill();
   ctx.clip();
 
   if (style.pattern === 'stripes') {
@@ -147,7 +153,7 @@ function draw3DPresent(
       ctx.stroke();
     }
   } else if (style.pattern === 'dots') {
-    ctx.fillStyle = 'rgba(255,250,225,0.65)';
+    ctx.fillStyle = 'rgba(255,250,225,0.68)';
     const step = Math.max(10, w * 0.24);
     for (let x = -hw + step * 0.45; x < hw; x += step) {
       for (let y = -hh + step * 0.45; y < hh; y += step) {
@@ -159,23 +165,23 @@ function draw3DPresent(
   } else if (style.pattern === 'stars') {
     ctx.fillStyle = '#fde047';
     const pts: Array<[number, number]> = [
-      [-hw * 0.58, -hh * 0.42],
-      [hw * 0.56, -hh * 0.38],
-      [-hw * 0.48, hh * 0.45],
-      [hw * 0.52, hh * 0.42],
+      [-hw * 0.58, -hh * 0.15],
+      [hw * 0.56, -hh * 0.12],
+      [-hw * 0.48, hh * 0.48],
+      [hw * 0.52, hh * 0.45],
     ];
-    for (const [ sx, sy ] of pts) {
+    for (const [sx, sy] of pts) {
       ctx.beginPath();
       ctx.arc(sx, sy, 2.8, 0, Math.PI * 2);
       ctx.fill();
     }
   } else if (style.pattern === 'trees') {
-    ctx.fillStyle = 'rgba(225,248,220,0.65)';
+    ctx.fillStyle = 'rgba(225,248,220,0.68)';
     const pts: Array<[number, number]> = [
-      [-hw * 0.55, -hh * 0.15],
-      [hw * 0.55, -hh * 0.15],
-      [-hw * 0.55, hh * 0.48],
-      [hw * 0.55, hh * 0.48],
+      [-hw * 0.55, hh * 0.02],
+      [hw * 0.55, hh * 0.02],
+      [-hw * 0.55, hh * 0.55],
+      [hw * 0.55, hh * 0.55],
     ];
     for (const [tx, ty] of pts) {
       ctx.beginPath();
@@ -186,7 +192,7 @@ function draw3DPresent(
       ctx.fill();
     }
   } else if (style.pattern === 'plaid') {
-    ctx.strokeStyle = 'rgba(253, 224, 71, 0.32)';
+    ctx.strokeStyle = 'rgba(253, 224, 71, 0.34)';
     ctx.lineWidth = 2;
     for (let x = -hw + 8; x < hw; x += 12) {
       ctx.beginPath();
@@ -202,62 +208,91 @@ function draw3DPresent(
     }
   }
 
-  // Vertical & Horizontal Satin Ribbons
-  const ribW = Math.max(6, w * 0.15);
+  // Vertical & Horizontal Satin Ribbons across lower box body
+  const ribW = Math.max(6, w * 0.16);
   ctx.fillStyle = style.ribbon;
-  ctx.fillRect(-ribW / 2, -hh, ribW, h);
-  ctx.fillRect(-hw, -ribW * 0.38, w, ribW * 0.76);
+  ctx.fillRect(-ribW / 2, bodyTop, ribW, bodyH);
+  ctx.fillRect(-hw, -ribW * 0.25 + hh * 0.15, w, ribW * 0.72);
+  ctx.fillStyle = 'rgba(255,255,255,0.28)';
+  ctx.fillRect(-ribW / 2 + 1, bodyTop, Math.max(1.5, ribW * 0.24), bodyH);
 
-  // Top specular highlight + bottom shadow for 3D toy block volume
-  ctx.fillStyle = 'rgba(255,255,255,0.24)';
-  ctx.fillRect(-hw, -hh, w, 3.5);
-  ctx.fillStyle = 'rgba(0,0,0,0.26)';
-  ctx.fillRect(-hw, hh - 4, w, 4);
-
+  // Under-lid cast shadow & flat bottom ambient occlusion
+  ctx.fillStyle = 'rgba(0,0,0,0.34)';
+  ctx.fillRect(-hw, -hh + lidH, w, Math.max(2.5, h * 0.08));
+  ctx.fillStyle = 'rgba(0,0,0,0.28)';
+  ctx.fillRect(-hw, hh - 3.5, w, 3.5);
   ctx.restore();
 
-  // Crisp subtle outline
-  roundedRectPath(ctx, -hw, -hh, w, h, r);
-  ctx.strokeStyle = 'rgba(20, 12, 8, 0.42)';
-  ctx.lineWidth = 1.4;
+  roundedRectPath(ctx, -hw, bodyTop, w, bodyH, r);
+  ctx.strokeStyle = 'rgba(18, 10, 6, 0.48)';
+  ctx.lineWidth = 1.3;
   ctx.stroke();
 
+  // 2. Overhanging Sculpted 3D Box Lid (flat top face at y = -hh)
+  const lidW = w + lidOverhang * 2;
+  const lidGrad = ctx.createLinearGradient(-lidW / 2, -hh, lidW / 2, -hh + lidH);
+  lidGrad.addColorStop(0, style.bg);
+  lidGrad.addColorStop(0.65, style.bg);
+  lidGrad.addColorStop(1, style.bgDark);
+  ctx.save();
+  roundedRectPath(ctx, -lidW / 2, -hh, lidW, lidH, Math.min(3.5, r));
+  ctx.fillStyle = lidGrad;
+  ctx.fill();
+  ctx.clip();
+
+  ctx.fillStyle = 'rgba(255,255,255,0.32)';
+  ctx.fillRect(-lidW / 2, -hh, lidW, Math.max(2, lidH * 0.28));
+  ctx.fillStyle = style.ribbon;
+  ctx.fillRect(-ribW * 0.54, -hh, ribW * 1.08, lidH);
+  ctx.fillStyle = 'rgba(255,255,255,0.3)';
+  ctx.fillRect(-ribW * 0.54 + 1, -hh, Math.max(1.5, ribW * 0.25), lidH);
+  ctx.restore();
+
+  roundedRectPath(ctx, -lidW / 2, -hh, lidW, lidH, Math.min(3.5, r));
+  ctx.strokeStyle = 'rgba(18, 10, 6, 0.5)';
+  ctx.lineWidth = 1.3;
+  ctx.stroke();
+
+  // 3. Double-Loop 3D Bow (held & NEXT only so stacked boxes land 100% flat-on-flat!)
   if (withBow) {
     ctx.save();
     ctx.fillStyle = style.ribbon;
-    ctx.strokeStyle = 'rgba(0,0,0,0.3)';
-    ctx.lineWidth = 1;
-    // Left loop
+    ctx.strokeStyle = 'rgba(0,0,0,0.34)';
+    ctx.lineWidth = 1.1;
     ctx.beginPath();
-    ctx.ellipse(-7, -hh - 4, 7, 4, -0.35, 0, Math.PI * 2);
+    ctx.ellipse(-7, -hh - 4, 7.5, 4.2, -0.32, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-    // Right loop
     ctx.beginPath();
-    ctx.ellipse(7, -hh - 4, 7, 4, 0.35, 0, Math.PI * 2);
+    ctx.ellipse(7, -hh - 4, 7.5, 4.2, 0.32, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-    // Center knot
     ctx.beginPath();
-    ctx.arc(0, -hh - 3, 3.5, 0, Math.PI * 2);
+    ctx.arc(0, -hh - 3, 3.6, 0, Math.PI * 2);
     ctx.fill();
+    ctx.stroke();
     ctx.restore();
   }
+
+  ctx.restore();
 }
 
 const STACKER_RULES = [
   {
-    icon: '🏗️',
+    icon: '',
+    iconSrc: '/art/ui/game-kit/stacker-claw.png',
     title: 'Moving Crane & Drop Button',
     desc: 'Watch the claw glide across the top and tap DROP in the lower-right to release each gift!',
   },
   {
-    icon: '⚖️',
+    icon: '',
+    iconSrc: '/art/gifts/gift-box-2.png',
     title: 'Heavy Physics — Watch the Balance',
     desc: 'Presents land heavy with zero bounce, but overhang too far and they tip & roll right off the table!',
   },
   {
-    icon: '✨',
+    icon: '',
+    iconSrc: '/art/ui/game-kit/trophy-superlative-3d.png',
     title: '25s or Shimmery Finish Line',
     desc: 'Hold the white shimmery finish line for 1.5s for an instant win, or stack highest in 25 seconds!',
   },
@@ -497,6 +532,8 @@ export function PresentStacker({
 
     let lastFramePerf = performance.now();
     let rafId = 0;
+    const clawImg = new Image();
+    clawImg.src = '/art/ui/game-kit/stacker-claw.png';
     let cancelled = false;
 
     const stepFrame = () => {
@@ -597,7 +634,7 @@ export function PresentStacker({
             finished: true,
             heightPct: 100,
             boxCount: onTableCount,
-            statusText: `🏁 FINISH LINE! (${onTableCount} 🎁)`,
+            statusText: `FINISH LINE! (${onTableCount} gifts)`,
           });
         }
       } else if (!wonSent) {
@@ -619,7 +656,7 @@ export function PresentStacker({
           finished: false,
           heightPct: rawPct,
           boxCount: onTableCount,
-          statusText: `${rawPct}% High (${onTableCount} 🎁)`,
+          statusText: `${rawPct}% High (${onTableCount} gifts)`,
         });
       }
 
@@ -662,8 +699,8 @@ export function PresentStacker({
       ctx.textAlign = 'left';
       ctx.fillText(
         touchingFinishLine
-          ? `✨ HOLD IT! ${((1500 - finishHoldMs) / 1000).toFixed(1)}s TO WIN!`
-          : '✨ FINISH LINE (HOLD 1.5s)',
+          ? `HOLD IT! ${((1500 - finishHoldMs) / 1000).toFixed(1)}s TO WIN!`
+          : 'FINISH LINE (HOLD 1.5s)',
         W * 0.09,
         finishLineY - 7
       );
@@ -711,10 +748,9 @@ export function PresentStacker({
         ctx.restore();
       }
 
-      // D. Articulated Yellow 3D Workshop Claw (matching reference!)
+      // D. Painted 3D Workshop Crane Claw (or Articulated Vector Fallback)
       ctx.save();
       ctx.translate(clawX, railY);
-      // Trolley carriage + vertical piston
       ctx.fillStyle = '#1e293b';
       ctx.fillRect(-16, -9, 32, 18);
       const mastH = clawPivotY - railY;
@@ -723,35 +759,44 @@ export function PresentStacker({
       yellowGrad.addColorStop(0.5, '#f59e0b');
       yellowGrad.addColorStop(1, '#b45309');
       ctx.fillStyle = yellowGrad;
-      ctx.fillRect(-10, 4, 20, mastH);
-      // Dark collar block
-      ctx.fillStyle = '#1f2937';
-      roundedRectPath(ctx, -17, mastH - 2, 34, 14, 4);
-      ctx.fill();
+      ctx.fillRect(-8, 4, 16, mastH);
 
-      // Left & Right Pincer Arms (smoothly open on release & close on reload)
-      const spreadAngle = 0.14 + clawOpenAmt * 0.42;
-      const gripHalfW = activeW * (0.52 + clawOpenAmt * 0.16);
-      for (const side of [-1, 1] as const) {
+      if (clawImg.complete && clawImg.naturalWidth > 0) {
+        const clawW = Math.max(72, activeW + 34);
+        const clawH = 48;
         ctx.save();
-        ctx.translate(side * 12, mastH + 6);
-        ctx.rotate(side * -spreadAngle);
-        ctx.strokeStyle = '#f59e0b';
-        ctx.lineWidth = 8;
-        ctx.lineCap = 'round';
-        ctx.lineJoin = 'round';
-        ctx.beginPath();
-        ctx.moveTo(0, 0);
-        ctx.lineTo(side * (gripHalfW - 6), 18);
-        ctx.lineTo(side * (gripHalfW - 12), 44);
-        ctx.stroke();
-
-        // Dark rubberized claw pivot bolt
-        ctx.fillStyle = '#111827';
-        ctx.beginPath();
-        ctx.arc(0, 0, 3.5, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.translate(0, mastH + 14);
+        ctx.scale(1 + clawOpenAmt * 0.16, 1 - clawOpenAmt * 0.08);
+        ctx.drawImage(clawImg, -clawW / 2, -clawH * 0.45, clawW, clawH);
         ctx.restore();
+      } else {
+        // Dark collar block + fallback articulated pincers while sprite loads
+        ctx.fillStyle = '#1f2937';
+        roundedRectPath(ctx, -17, mastH - 2, 34, 14, 4);
+        ctx.fill();
+
+        const spreadAngle = 0.14 + clawOpenAmt * 0.42;
+        const gripHalfW = activeW * (0.52 + clawOpenAmt * 0.16);
+        for (const side of [-1, 1] as const) {
+          ctx.save();
+          ctx.translate(side * 12, mastH + 6);
+          ctx.rotate(side * -spreadAngle);
+          ctx.strokeStyle = '#f59e0b';
+          ctx.lineWidth = 8;
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.lineTo(side * (gripHalfW - 6), 18);
+          ctx.lineTo(side * (gripHalfW - 12), 44);
+          ctx.stroke();
+
+          ctx.fillStyle = '#111827';
+          ctx.beginPath();
+          ctx.arc(0, 0, 3.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
       }
       ctx.restore();
 
@@ -786,13 +831,15 @@ export function PresentStacker({
   const rival = rivalId ? state.players[rivalId] : null;
   const rivalHeight = rivalId ? mg?.stackerHeights?.[rivalId] ?? 0 : 0;
 
-  // Full-screen on all mobile phones; fills parent 100% cleanly in 16:9 Arcade split-view
-  const containerClass = embedded
-    ? `relative w-full h-full rounded-3xl overflow-hidden select-none border-2 border-amber-300/40 shadow-2xl ${saboteurClass}`
-    : `fixed inset-0 z-50 h-[100dvh] w-screen overflow-hidden select-none ${saboteurClass}`;
-
-  return (
-    <div className={containerClass}>
+  // Full-bleed edge-to-edge on portrait phones; centered crisp 9:16 Workshop Cabinet on PC/landscape!
+  const stageBody = (
+    <div
+      className={
+        embedded
+          ? `relative w-full h-full rounded-3xl overflow-hidden select-none border-2 border-amber-300/40 shadow-2xl ${saboteurClass}`
+          : `relative h-full w-full max-w-[calc(100dvh*0.5625)] sm:rounded-3xl overflow-hidden sm:border-x-2 sm:border-[#e6b164]/45 shadow-[0_24px_80px_rgba(0,0,0,0.9)] select-none ${saboteurClass}`
+      }
+    >
       {/* Cozy 3D Santa's Workshop Background */}
       <img
         src="/art/stacker-bg.jpg"
@@ -824,7 +871,7 @@ export function PresentStacker({
           </div>
           <div className="font-display text-xl font-extrabold leading-tight text-white tabular-nums">
             {heightPct}%{' '}
-            <span className="text-[11px] font-bold text-amber-200/80">({boxCount}🎁)</span>
+            <span className="text-[11px] font-bold text-amber-200/80">({boxCount} boxes)</span>
           </div>
         </div>
 
@@ -881,7 +928,7 @@ export function PresentStacker({
             }}
             disabled={dropCooldown}
             aria-label="DROP PRESENT"
-            className={`h-24 w-24 sm:h-26 sm:w-26 rounded-full border-4 flex flex-col items-center justify-center select-none touch-manipulation transition-all ${
+            className={`h-24 w-24 sm:h-26 sm:w-26 rounded-full border-4 flex flex-col items-center justify-center select-none touch-manipulation transition-all cursor-pointer ${
               dropCooldown
                 ? 'bg-slate-700/80 border-slate-400/50 translate-y-1.5 opacity-70'
                 : 'bg-gradient-to-b from-[#ff6b6b] via-[#ef4444] to-[#991b1b] border-amber-200 shadow-[0_8px_0_#691111,0_16px_30px_rgba(0,0,0,0.75),inset_0_4px_10px_rgba(255,255,255,0.45)] active:translate-y-1.5 active:shadow-[0_2px_0_#691111]'
@@ -919,7 +966,7 @@ export function PresentStacker({
                   : `${state.players[mg.winnerId || '']?.name || 'Opponent'} Wins!`}
               </div>
               <div className="font-display text-3xl font-extrabold text-white">
-                {heightPct >= 100 ? '🏁 Finish Line Reached!' : `Peak Stack: ${heightPct}%`}
+                {heightPct >= 100 ? 'Finish Line Reached!' : `Peak Stack: ${heightPct}%`}
               </div>
               <div className="text-xs font-bold text-emerald-200 mt-0.5">
                 {boxCount} {boxCount === 1 ? 'present' : 'presents'} balanced on the table
@@ -942,6 +989,21 @@ export function PresentStacker({
         send={send}
         customRules={STACKER_RULES}
       />
+    </div>
+  );
+
+  if (embedded) return stageBody;
+
+  return (
+    <div className="fixed inset-0 z-50 h-[100dvh] w-screen overflow-hidden bg-[#120905] flex items-center justify-center select-none">
+      <img
+        src="/art/stacker-bg.jpg"
+        alt=""
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-30 blur-xl scale-110"
+      />
+      <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#081224]/45 via-transparent to-[#120905]/80" />
+      {stageBody}
     </div>
   );
 }

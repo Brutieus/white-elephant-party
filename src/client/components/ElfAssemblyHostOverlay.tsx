@@ -189,7 +189,7 @@ export function ElfAssemblyHostOverlay({ state }: ElfAssemblyHostOverlayProps) {
                 const p = state.players[pid];
                 if (!p) return null;
                 const pts = mg.scores[pid] ?? 0;
-                const status = mg.statusText[pid] || '0 pts';
+                const status = (mg.statusText[pid] || '0 pts').replace(/\s*\[[SE]:[^\]]+\]/g, '');
                 const isWinner = mg.stage === 'results' && mg.winnerId === pid;
 
                 return (

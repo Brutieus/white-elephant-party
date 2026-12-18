@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { Timer, Vote, CheckCircle2 } from 'lucide-react';
-import type { ClientMessage, RoomState } from '../../shared/types';
+import type { ClientMessage, MiniGameState, RoomState } from '../../shared/types';
 import { MINI_GAMES } from '../../shared/catalog';
 import { sfx } from '../lib/sound';
 import { MiniGameStartModal } from '../components/MiniGameStartModal';
+import { MiniGamePodiumOverlay } from '../components/MiniGamePodiumOverlay';
+import { BleachersBar } from '../components/BleachersBar';
+import { SnowCapTop } from '../components/MayhemWoodUI';
 
 // 10 Arcade
 import { SantaToss } from './arcade/SantaToss';
@@ -33,13 +36,25 @@ interface MiniGameControllerProps {
   myPlayerId: string;
   send: (msg: ClientMessage) => void;
   embedded?: boolean;
+  onOpenPeekList?: () => void;
+  onPlayAgain?: () => void;
+  onRandomNext?: () => void;
+  onReturnArcade?: () => void;
 }
 
-export function MiniGameController({ state, myPlayerId, send, embedded = false }: MiniGameControllerProps) {
-  const ann = state.phase === 'game-announce' ? state.announcement : null;
+export function MiniGameController({
+  state,
+  myPlayerId,
+  send,
+  embedded = false,
+  onOpenPeekList,
+  onPlayAgain,
+  onRandomNext,
+  onReturnArcade,
+}: MiniGameControllerProps) {
   const mg = state.phase === 'minigame' ? state.miniGame : null;
-  const activeGameId = ann ? ann.gameId : mg?.gameId;
-  const participantIds = ann ? ann.participantIds : mg?.participantIds || [];
+  const activeGameId = mg?.gameId;
+  const participantIds = mg?.participantIds || [];
 
   const [now, setNow] = useState(Date.now());
   const [secsLeft, setSecsLeft] = useState<number>(25);
@@ -53,11 +68,11 @@ export function MiniGameController({ state, myPlayerId, send, embedded = false }
 
   // Clock-skew-proof timer using server stage transitions + local performance.now()
   useEffect(() => {
-    if (!activeGameId) return;
+    if (!activeGameId || !mg) return;
     const meta = MINI_GAMES[activeGameId];
-    const stageKey = mg ? `${mg.gameId}:${mg.seed}:${mg.stage}:${mg.introStage || 'active'}` : `ann:${activeGameId}`;
+    const stageKey = `${mg.gameId}:${mg.seed}:${mg.stage}:${mg.introStage || 'active'}`;
 
-    if (ann || !mg || (mg.stage === 'playing' && mg.introStage && mg.introStage !== 'active')) {
+    if (mg.stage === 'playing' && mg.introStage && mg.introStage !== 'active') {
       activeStartPerfRef.current = null;
       trackedStageKeyRef.current = stageKey;
       setSecsLeft(meta.durationSec);
@@ -68,7 +83,7 @@ export function MiniGameController({ state, myPlayerId, send, embedded = false }
       mg.stage === 'voting'
         ? mg.votingDurationMs || 15000
         : mg.stage === 'results'
-          ? mg.resultsDurationMs || 10000
+          ? mg.resultsDurationMs || 4500
           : mg.gameDurationMs || meta.durationSec * 1000;
 
     if (trackedStageKeyRef.current !== stageKey) {
@@ -87,42 +102,99 @@ export function MiniGameController({ state, myPlayerId, send, embedded = false }
     return () => clearInterval(id);
   }, [
     activeGameId,
-    Boolean(ann),
     mg?.gameId,
     mg?.seed,
     mg?.stage,
     mg?.introStage,
     mg?.gameDurationMs,
     mg?.resultsDurationMs,
+    mg?.votingDurationMs,
   ]);
 
-  if (!activeGameId) return null;
+  if (!activeGameId || !mg) return null;
   const meta = MINI_GAMES[activeGameId];
-  const isParticipant = participantIds.includes(myPlayerId);
 
-  // Saboteur 5-second handicap applies to every participant EXCEPT the player who used the card
+  // Parallel Multi-Pod context: locate the player's own pod (`myPod`) and scope `mg` cleanly!
+  const myPod = mg.pods?.find((p) => p.participantIds.includes(myPlayerId)) || null;
+  const isParticipant = participantIds.includes(myPlayerId) || Boolean(myPod);
+
+  const podScopedMg: MiniGameState = (() => {
+    if (!myPod) return mg;
+    const podFinished: Record<string, boolean> = {};
+    const podEliminated: Record<string, boolean> = {};
+    for (const pid of myPod.participantIds) {
+      podFinished[pid] = Boolean(mg.finished[pid]);
+      podEliminated[pid] = Boolean(mg.eliminated[pid]);
+    }
+    const next: MiniGameState = {
+      ...mg,
+      participantIds: myPod.participantIds,
+      finished: podFinished,
+      eliminated: podEliminated,
+    };
+    // For Parallel 2P RPS pods, inject this player's exact pod duel state so Side-Pod RPS players play live!
+    if (mg.gameId === 'rps' && mg.rpsPods?.[myPod.podId]) {
+      const podRps = mg.rpsPods[myPod.podId];
+      next.rps = {
+        wins: podRps.wins,
+        currentRound: podRps.currentRound,
+        targetWins: podRps.targetWins,
+      };
+    }
+    return next;
+  })();
+
+  const podScopedState: RoomState =
+    podScopedMg === mg ? state : { ...state, miniGame: podScopedMg };
+
+  // Saboteur 5-second handicap (kept for backwards compatibility)
   const isSabotaged =
-    Boolean(mg) &&
     isParticipant &&
-    Boolean(mg?.saboteurEffect) &&
-    mg?.saboteurUserId !== myPlayerId &&
-    mg?.introStage === 'active' &&
-    now < (mg?.saboteurEndsAt || 0);
+    Boolean(mg.saboteurEffect) &&
+    mg.saboteurUserId !== myPlayerId &&
+    mg.introStage === 'active' &&
+    now < (mg.saboteurEndsAt || 0);
 
   const saboteurClass = isSabotaged
-    ? mg?.saboteurEffect === 'shrink'
+    ? mg.saboteurEffect === 'shrink'
       ? 'saboteur-shrink'
-      : mg?.saboteurEffect === 'invert'
+      : mg.saboteurEffect === 'invert'
         ? 'saboteur-invert'
         : 'saboteur-wobble'
     : '';
 
-  // Full-screen 3D immersive mini-games handle their own 7s-Lock -> Ready -> Countdown -> Active -> Results UI!
+  // UNIFIED 3D WREATH RESULTS PODIUM (Fixes Audit Bug #4 for joined Arcade Friends + gives all 14 games the Reindeer Derby Podium!)
+  // Preserve specialized Arcade drawing/carol gallery reveals in practiceMode.
+  const isPracticeGalleryReveal =
+    state.practiceMode &&
+    (mg.gameId === 'drawing-challenge' || mg.gameId === 'carol-mashup') &&
+    mg.stage === 'results';
+
+  if (mg.stage === 'results' && !isPracticeGalleryReveal) {
+    const podiumWrapperClass = embedded
+      ? 'relative w-full h-full rounded-3xl overflow-hidden border-2 border-[#e6b164] bg-[#160b05] shadow-2xl'
+      : 'fixed inset-0 z-50 h-[100dvh] w-screen overflow-hidden bg-[#160b05]';
+    return (
+      <div className={podiumWrapperClass}>
+        <MiniGamePodiumOverlay
+          state={state}
+          mg={mg}
+          myPlayerId={myPlayerId}
+          compact
+          onPlayAgain={onPlayAgain}
+          onRandomNext={onRandomNext}
+          onReturnArcade={onReturnArcade}
+        />
+      </div>
+    );
+  }
+
+  // Full-screen 3D immersive mini-games handle their own Ready -> Countdown -> Active UI!
   if (activeGameId === 'santa-toss' && isParticipant) {
     return (
       <SantaToss
-        state={state}
-        mg={mg}
+        state={podScopedState}
+        mg={podScopedMg}
         myPlayerId={myPlayerId}
         send={send}
         saboteurClass={saboteurClass}
@@ -134,8 +206,8 @@ export function MiniGameController({ state, myPlayerId, send, embedded = false }
   if (activeGameId === 'quick-draw' && isParticipant) {
     return (
       <QuickDraw
-        state={state}
-        mg={mg}
+        state={podScopedState}
+        mg={podScopedMg}
         myPlayerId={myPlayerId}
         send={send}
         saboteurClass={saboteurClass}
@@ -147,8 +219,8 @@ export function MiniGameController({ state, myPlayerId, send, embedded = false }
   if (activeGameId === 'present-stacker' && isParticipant) {
     return (
       <PresentStacker
-        state={state}
-        mg={mg}
+        state={podScopedState}
+        mg={podScopedMg}
         myPlayerId={myPlayerId}
         send={send}
         saboteurClass={saboteurClass}
@@ -160,8 +232,8 @@ export function MiniGameController({ state, myPlayerId, send, embedded = false }
   if (activeGameId === 'elf-assembly' && isParticipant) {
     return (
       <ElfAssemblyLine
-        state={state}
-        mg={mg}
+        state={podScopedState}
+        mg={podScopedMg}
         myPlayerId={myPlayerId}
         send={send}
         saboteurClass={saboteurClass}
@@ -173,8 +245,8 @@ export function MiniGameController({ state, myPlayerId, send, embedded = false }
   if (activeGameId === 'shake-off' && isParticipant) {
     return (
       <ShakeOff
-        state={state}
-        mg={mg}
+        state={podScopedState}
+        mg={podScopedMg}
         myPlayerId={myPlayerId}
         send={send}
         saboteurClass={saboteurClass}
@@ -186,8 +258,8 @@ export function MiniGameController({ state, myPlayerId, send, embedded = false }
   if (activeGameId === 'snowball-sniper' && isParticipant) {
     return (
       <SnowballSniper
-        state={state}
-        mg={mg}
+        state={podScopedState}
+        mg={podScopedMg}
         myPlayerId={myPlayerId}
         send={send}
         saboteurClass={saboteurClass}
@@ -199,8 +271,8 @@ export function MiniGameController({ state, myPlayerId, send, embedded = false }
   if (activeGameId === 'naughty-memory' && isParticipant) {
     return (
       <NaughtyListMemory
-        state={state}
-        mg={mg}
+        state={podScopedState}
+        mg={podScopedMg}
         myPlayerId={myPlayerId}
         send={send}
         saboteurClass={saboteurClass}
@@ -212,8 +284,8 @@ export function MiniGameController({ state, myPlayerId, send, embedded = false }
   if (activeGameId === 'rps' && isParticipant) {
     return (
       <RockPaperScissors
-        state={state}
-        mg={mg}
+        state={podScopedState}
+        mg={podScopedMg}
         myPlayerId={myPlayerId}
         send={send}
         saboteurClass={saboteurClass}
@@ -225,8 +297,8 @@ export function MiniGameController({ state, myPlayerId, send, embedded = false }
   if (activeGameId === 'holiday-trivia' && isParticipant) {
     return (
       <HolidayTrivia
-        state={state}
-        mg={mg}
+        state={podScopedState}
+        mg={podScopedMg}
         myPlayerId={myPlayerId}
         send={send}
         saboteurClass={saboteurClass}
@@ -238,8 +310,8 @@ export function MiniGameController({ state, myPlayerId, send, embedded = false }
   if (activeGameId === 'sleigh-slalom' && isParticipant) {
     return (
       <SleighRideSlalom
-        state={state}
-        mg={mg}
+        state={podScopedState}
+        mg={podScopedMg}
         myPlayerId={myPlayerId}
         send={send}
         saboteurClass={saboteurClass}
@@ -251,8 +323,8 @@ export function MiniGameController({ state, myPlayerId, send, embedded = false }
   if (activeGameId === 'pass-defuse' && isParticipant) {
     return (
       <PassThePhoneDefuse
-        state={state}
-        mg={mg}
+        state={podScopedState}
+        mg={podScopedMg}
         myPlayerId={myPlayerId}
         send={send}
         saboteurClass={saboteurClass}
@@ -263,6 +335,31 @@ export function MiniGameController({ state, myPlayerId, send, embedded = false }
 
   // The Funniest Elf: 5-question comedy answering for participants + 5-round anonymous voting (+100 pts/vote) for EVERYONE!
   if (activeGameId === 'majority-rules') {
+    if (!isParticipant && mg.funniestElf?.phase === 'answering') {
+      // Spectators cheer in Bleachers while elves write answers, then seamlessly join voting!
+      return (
+        <div
+          className={`relative rounded-3xl bg-gradient-to-b from-[#5a2d12]/95 via-[#3b1c0a]/95 to-[#241005]/98 border-[3px] border-[#e6b164] p-4 space-y-3 text-center shadow-2xl ${
+            embedded ? 'h-full overflow-y-auto' : ''
+          }`}
+        >
+          <SnowCapTop compact />
+          <div className="inline-flex items-center gap-1.5 rounded-full bg-amber-400/20 border border-amber-300/70 px-3 py-0.5 text-[11px] font-black uppercase text-amber-200">
+            🎭 The Funniest Elf · Writing Round
+          </div>
+          <h2 className="font-display text-xl font-black text-white">
+            Cheer on the Elves — You Vote Next!
+          </h2>
+          <BleachersBar
+            state={state}
+            playerId={myPlayerId}
+            send={send}
+            onOpenPeekList={onOpenPeekList}
+            compact
+          />
+        </div>
+      );
+    }
     return (
       <MajorityRules
         state={state}
@@ -276,11 +373,7 @@ export function MiniGameController({ state, myPlayerId, send, embedded = false }
   }
 
   // Christmas Draw It: Full-screen candy-cane whiteboard while drawing; drops into anonymous voting on 'voting'!
-  if (
-    activeGameId === 'drawing-challenge' &&
-    isParticipant &&
-    (!mg || (mg.stage !== 'voting' && mg.stage !== 'results'))
-  ) {
+  if (activeGameId === 'drawing-challenge' && isParticipant && mg.stage !== 'voting') {
     return (
       <DrawingChallenge
         state={state}
@@ -293,10 +386,7 @@ export function MiniGameController({ state, myPlayerId, send, embedded = false }
     );
   }
 
-  // Christmas Draw It (Arcade Version): Show ALL drawings directly on every player's phone/screen to pick a favorite
-  // (besides theirs), then reveal who got the most votes once everyone has voted!
   if (
-    mg &&
     mg.gameId === 'drawing-challenge' &&
     state.practiceMode &&
     (mg.stage === 'voting' || mg.stage === 'results')
@@ -313,11 +403,7 @@ export function MiniGameController({ state, myPlayerId, send, embedded = false }
   }
 
   // Christmas Carol Mashup: Full-screen 3D snowman & wooden lyric board while writing; drops into anonymous voting on 'voting'!
-  if (
-    activeGameId === 'carol-mashup' &&
-    isParticipant &&
-    (!mg || (mg.stage !== 'voting' && mg.stage !== 'results'))
-  ) {
+  if (activeGameId === 'carol-mashup' && isParticipant && mg.stage !== 'voting') {
     return (
       <CarolMashup
         state={state}
@@ -331,7 +417,6 @@ export function MiniGameController({ state, myPlayerId, send, embedded = false }
   }
 
   if (
-    mg &&
     mg.gameId === 'carol-mashup' &&
     state.practiceMode &&
     (mg.stage === 'voting' || mg.stage === 'results')
@@ -347,8 +432,8 @@ export function MiniGameController({ state, myPlayerId, send, embedded = false }
     );
   }
 
-  // CROWD VOTING UI (for everyone in the room during social voting stage!)
-  if (mg && mg.stage === 'voting') {
+  // 3D NORTH POLE CROWD VOTING UI (for everyone in the room during social voting stage!)
+  if (mg.stage === 'voting') {
     const myVote = mg.votes[myPlayerId];
     const isAnonymousDrawing = mg.gameId === 'drawing-challenge';
     const isAnonymousCarol = mg.gameId === 'carol-mashup';
@@ -357,8 +442,13 @@ export function MiniGameController({ state, myPlayerId, send, embedded = false }
     const votedIndex = myVote ? voteOrder.indexOf(myVote) : -1;
 
     return (
-      <div className={`glass-card rounded-3xl p-5 space-y-4 text-center ${embedded ? 'h-full overflow-y-auto' : ''}`}>
-        <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/20 px-3 py-1 text-xs font-extrabold uppercase text-emerald-300">
+      <div
+        className={`relative rounded-[1.8rem] bg-gradient-to-b from-[#6e3d1c]/96 via-[#4a260f]/98 to-[#2c1406]/98 border-[3px] border-[#e6b164] p-5 space-y-4 text-center shadow-2xl ${
+          embedded ? 'h-full overflow-y-auto' : ''
+        }`}
+      >
+        <SnowCapTop compact />
+        <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/25 border border-emerald-300/75 px-3.5 py-1 text-xs font-black uppercase text-emerald-100">
           <Vote className="h-3.5 w-3.5" />{' '}
           {isAnonymousDrawing
             ? `Anonymous Art Vote (${secsLeft}s)`
@@ -366,16 +456,14 @@ export function MiniGameController({ state, myPlayerId, send, embedded = false }
               ? `Anonymous Lyric Vote (${secsLeft}s)`
               : `Crowd Vote (${secsLeft}s)`}
         </div>
-        <h2 className="font-display text-2xl font-extrabold text-white">
+        <h2 className="font-display text-2xl font-black text-white drop-shadow">
           {isAnonymousDrawing
             ? 'Which Masterpiece Wins?'
             : isAnonymousCarol
               ? 'Which Holiday Lyric Wins?'
-              : mg.gameId === 'grinch-bluff'
-                ? 'Who Is Telling the Truth?'
-                : 'Vote for the Winner!'}
+              : 'Vote for the Winner!'}
         </h2>
-        <p className="text-xs text-amber-100/80">
+        <p className="text-xs font-bold text-amber-100/90">
           {isAnonymousDrawing
             ? `Look at the Host TV for "${mg.prompt}" and pick your favorite drawing!`
             : isAnonymousCarol
@@ -384,7 +472,7 @@ export function MiniGameController({ state, myPlayerId, send, embedded = false }
         </p>
 
         {myVote ? (
-          <div className="rounded-2xl bg-emerald-500/20 border border-emerald-400 p-4 font-bold text-emerald-100 flex items-center justify-center gap-2">
+          <div className="rounded-2xl bg-emerald-600/35 border-2 border-emerald-300 p-4 font-extrabold text-emerald-100 flex items-center justify-center gap-2 shadow-lg">
             <CheckCircle2 className="h-5 w-5" />
             {isAnonymousDrawing
               ? `Voted for Drawing ${votedIndex >= 0 ? votedIndex + 1 : ''}!`
@@ -400,12 +488,13 @@ export function MiniGameController({ state, myPlayerId, send, embedded = false }
               return (
                 <button
                   key={pid}
+                  type="button"
                   disabled={cantSelfVote}
                   onClick={() => {
                     sfx.pop();
                     send({ type: 'mg-vote', targetParticipantId: pid });
                   }}
-                  className="w-full flex items-center justify-between rounded-2xl border border-amber-300/45 bg-amber-400/15 hover:bg-amber-400/30 px-4 py-3.5 font-extrabold text-white disabled:opacity-40"
+                  className="w-full flex items-center justify-between rounded-2xl border-2 border-[#d4a56a] bg-gradient-to-b from-[#fbf3e4] to-[#e7d4b5] hover:brightness-105 px-4 py-3.5 font-display font-black text-[#361a08] shadow-md active:scale-98 disabled:opacity-45 cursor-pointer"
                 >
                   <span>
                     {isAnonymousDrawing
@@ -414,7 +503,9 @@ export function MiniGameController({ state, myPlayerId, send, embedded = false }
                         ? `🎶 Lyric ${idx + 1}${pid === myPlayerId ? ' (Your Lyric)' : ''}`
                         : `${p?.name || 'Player'}${pid === myPlayerId ? ' (You)' : ''}`}
                   </span>
-                  <span className="text-xs text-amber-200">{cantSelfVote ? 'Cannot Self-Vote' : 'Vote →'}</span>
+                  <span className="rounded-full bg-[#5a2d12] px-3 py-0.5 text-xs font-black text-amber-200">
+                    {cantSelfVote ? 'Yours' : 'Vote →'}
+                  </span>
                 </button>
               );
             })}
@@ -424,57 +515,68 @@ export function MiniGameController({ state, myPlayerId, send, embedded = false }
     );
   }
 
-  // RESULTS SCREEN
-  if (mg && mg.stage === 'results') {
-    const winner = mg.winnerId ? state.players[mg.winnerId] : null;
-    return (
-      <div className={`glass-card rounded-3xl p-6 text-center space-y-3 flex flex-col items-center justify-center ${embedded ? 'h-full' : ''}`}>
-        <div className="text-5xl">🏆</div>
-        <h2 className="font-display text-2xl font-extrabold text-amber-200">
-          {winner ? `${winner.name} Wins!` : 'Match Complete!'}
-        </h2>
-        <p className="text-xs text-amber-100/75">Preparing winner reward screen...</p>
-      </div>
-    );
-  }
-
-  // SPECTATOR VIEW FOR NON-PARTICIPANTS
+  // SPECTATOR BLEACHERS VIEW FOR NON-PARTICIPANTS (Interactive Cheer + Root For + Peek List!)
   if (!isParticipant) {
+    const isSocialVote = ['drawing-challenge', 'carol-mashup', 'majority-rules'].includes(activeGameId);
     return (
-      <div className={`glass-card rounded-3xl p-6 text-center space-y-3 ${embedded ? 'h-full flex flex-col items-center justify-center' : ''}`}>
-        {meta.iconSrc ? (
-          <img
-            src={meta.iconSrc}
-            alt={meta.name}
-            className="mx-auto h-20 w-20 rounded-2xl object-cover border-2 border-amber-300 shadow-lg"
-          />
-        ) : (
-          <div className="text-5xl">{meta.emoji}</div>
-        )}
-        <div className="text-xs font-extrabold uppercase tracking-widest text-amber-300">Spectating</div>
-        <h2 className="font-display text-2xl font-extrabold text-white">{meta.name}</h2>
-        <p className="text-xs text-amber-100/80">
-          Watch the Host TV!{' '}
-          {['drawing-challenge', 'naughty-pitch', 'carol-mashup', 'grinch-bluff', 'majority-rules'].includes(activeGameId)
-            ? 'Get ready to VOTE on your phone once they finish!'
-            : 'Cheer on your favorite player!'}
-        </p>
-        <div className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 px-3 py-1.5 text-sm font-bold text-amber-200">
-          <Timer className="h-4 w-4" /> {mg?.introStage === 'active' ? `${secsLeft}s left` : 'Starting soon…'}
+      <div
+        className={`relative rounded-[1.8rem] bg-gradient-to-b from-[#6e3d1c]/95 via-[#4a260f]/96 to-[#2c1406]/98 border-[3px] border-[#e6b164] p-4 space-y-3 text-center shadow-2xl ${
+          embedded ? 'h-full flex flex-col justify-between overflow-y-auto' : ''
+        }`}
+      >
+        <SnowCapTop compact />
+
+        <div className="flex items-center justify-between gap-3 rounded-2xl bg-black/35 border border-amber-300/40 px-3.5 py-2.5">
+          <div className="flex items-center gap-2.5 min-w-0">
+            {meta.iconSrc ? (
+              <img
+                src={meta.iconSrc}
+                alt={meta.name}
+                className="h-12 w-12 rounded-xl object-cover border-2 border-amber-300 shadow shrink-0"
+              />
+            ) : (
+              <span className="text-3xl shrink-0">{meta.emoji}</span>
+            )}
+            <div className="text-left min-w-0">
+              <div className="text-[10px] font-black uppercase tracking-widest text-amber-300">
+                {mg.byePlayerId === myPlayerId ? '🌟 Round Bye · Bleachers' : '📣 North Pole Bleachers'}
+              </div>
+              <h2 className="font-display text-lg sm:text-xl font-black text-white leading-tight truncate">
+                {meta.name}
+              </h2>
+              <p className="text-[11px] font-bold text-amber-100/80 truncate">
+                {isSocialVote
+                  ? 'Cheer now — you vote on your phone next!'
+                  : 'Throw snowballs, ring bells & root for a winner!'}
+              </p>
+            </div>
+          </div>
+
+          <div className="inline-flex items-center gap-1 rounded-xl bg-[#2a1409] border border-amber-300/60 px-2.5 py-1.5 text-xs font-black text-amber-200 tabular-nums shrink-0">
+            <Timer className="h-3.5 w-3.5 text-amber-300" />
+            <span>{mg.introStage === 'active' ? `${secsLeft}s` : 'Soon'}</span>
+          </div>
         </div>
+
+        <BleachersBar
+          state={state}
+          playerId={myPlayerId}
+          send={send}
+          onOpenPeekList={onOpenPeekList}
+        />
       </div>
     );
   }
 
-  // UNIFIED START SCREEN + 7S GREYED-OUT BONUS CARD WINDOW + 3-2-1 COUNTDOWN FOR REMAINING 17 GAMES
-  if (ann || !mg || mg.introStage === 'ready' || mg.introStage === 'countdown') {
+  // UNIFIED START SCREEN + 3-2-1 COUNTDOWN FOR ANY LEGACY GAMES
+  if (mg.introStage === 'ready' || mg.introStage === 'countdown') {
     const startContainerClass = embedded
-      ? 'relative w-full h-full rounded-3xl overflow-hidden border-2 border-amber-300/40 bg-[#071614] shadow-2xl'
-      : 'fixed inset-0 z-40 overflow-hidden bg-[#071614]';
+      ? 'relative w-full h-full rounded-3xl overflow-hidden border-2 border-[#e6b164] bg-[#160b05] shadow-2xl'
+      : 'fixed inset-0 z-40 overflow-hidden bg-[#160b05]';
     return (
       <div className={startContainerClass}>
         <MiniGameStartModal
-          state={state}
+          state={podScopedState}
           myPlayerId={myPlayerId}
           gameId={activeGameId}
           send={send}
@@ -490,16 +592,16 @@ export function MiniGameController({ state, myPlayerId, send, embedded = false }
   return (
     <div className={`space-y-3 ${saboteurClass} ${embedded ? 'h-full overflow-y-auto pr-1' : ''}`}>
       {/* Top Mini-Game Pill */}
-      <div className="flex items-center justify-between rounded-2xl bg-[#0a211b]/90 border border-amber-300/30 px-3.5 py-2">
+      <div className="flex items-center justify-between rounded-2xl bg-[#3b1c0a]/92 border-2 border-[#e6b164] px-3.5 py-2 shadow-lg">
         <div className="flex items-center gap-2 min-w-0">
           {meta.iconSrc ? (
-            <img src={meta.iconSrc} alt={meta.name} className="h-6 w-6 rounded-md object-cover border border-amber-300/60" />
+            <img src={meta.iconSrc} alt={meta.name} className="h-6 w-6 rounded-md object-cover border border-amber-300/70" />
           ) : (
             <span className="text-xl">{meta.emoji}</span>
           )}
           <span className="font-extrabold text-sm text-white truncate">{meta.name}</span>
         </div>
-        <span className="inline-flex items-center gap-1 rounded-lg bg-red-950/80 border border-amber-400/40 px-2.5 py-1 text-xs font-extrabold text-amber-200 tabular-nums">
+        <span className="inline-flex items-center gap-1 rounded-lg bg-red-950/85 border border-amber-400/50 px-2.5 py-1 text-xs font-extrabold text-amber-200 tabular-nums">
           <Timer className="h-3.5 w-3.5" /> {secsLeft}s
         </span>
       </div>
@@ -510,13 +612,11 @@ export function MiniGameController({ state, myPlayerId, send, embedded = false }
         </div>
       )}
 
-      {/* Route to the exact mini-game */}
+      {/* Route to legacy mini-games if ever invoked */}
       {mg.gameId === 'unwrap-layers' && <UnwrapTheLayers onScore={reportScore} />}
       {mg.gameId === 'stop-clock' && <StopTheClock onScore={reportScore} />}
-
       {mg.gameId === 'naughty-pitch' && <NaughtyOrNicePitch mg={mg} myPlayerId={myPlayerId} send={send} />}
       {mg.gameId === 'grinch-bluff' && <GrinchBluff mg={mg} myPlayerId={myPlayerId} send={send} />}
-
       {mg.gameId === 'phone-simon' && <PhoneSimonSays mg={mg} myPlayerId={myPlayerId} send={send} />}
     </div>
   );
