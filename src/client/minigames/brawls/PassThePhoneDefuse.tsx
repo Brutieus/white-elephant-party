@@ -4,6 +4,7 @@ import type { ClientMessage, MiniGameState, ReindeerSymbol, RoomState } from '..
 import { sfx } from '../../lib/sound';
 import { MiniGameStartModal } from '../../components/MiniGameStartModal';
 import { PlayerAvatar } from '../../components/PlayerAvatar';
+import { setScreenOrientationPreference } from '../../components/FullscreenPrompt';
 import {
   SADDLE_PALETTE,
   UI_FADEOUT_LEAD_SEC,
@@ -305,13 +306,7 @@ export function PassThePhoneDefuse({
   }, []);
 
   const requestLandscapeLock = useCallback(() => {
-    try {
-      const scrOrient = (screen as unknown as { orientation?: { lock?: (m: string) => Promise<void> } })
-        .orientation;
-      scrOrient?.lock?.('landscape').catch(() => {});
-    } catch {
-      // Handled seamlessly by CSS auto-landscape
-    }
+    void setScreenOrientationPreference('landscape');
   }, []);
 
   useEffect(() => {

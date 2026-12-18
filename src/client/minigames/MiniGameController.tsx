@@ -7,6 +7,11 @@ import { MiniGameStartModal } from '../components/MiniGameStartModal';
 import { MiniGamePodiumOverlay } from '../components/MiniGamePodiumOverlay';
 import { BleachersBar } from '../components/BleachersBar';
 import { SnowCapTop } from '../components/MayhemWoodUI';
+import { getMiniGameBriefing } from '../components/PhoneGestureIcon';
+import {
+  isNativeFullscreenActive,
+  setScreenOrientationPreference,
+} from '../components/FullscreenPrompt';
 
 // 10 Arcade
 import { SantaToss } from './arcade/SantaToss';
@@ -65,6 +70,38 @@ export function MiniGameController({
     const id = setInterval(() => setNow(Date.now()), 200);
     return () => clearInterval(id);
   }, []);
+
+  // Automatically switch Android fullscreen screen orientation to match each mini-game
+  // (Portrait for the 12 upright games, Landscape for Reindeer Derby & Sled Run) and reset iOS scroll offset.
+  useEffect(() => {
+    if (embedded || !activeGameId || typeof window === 'undefined') return;
+    const desired = getMiniGameBriefing(activeGameId).orientation;
+
+    const applyOrientation = () => {
+      void setScreenOrientationPreference(desired);
+    };
+    applyOrientation();
+
+    try {
+      window.scrollTo(0, 0);
+    } catch {
+      // Ignore
+    }
+
+    // Re-apply if the user toggles fullscreen mid-game or right after entering fullscreen
+    const onFsChange = () => {
+      if (isNativeFullscreenActive()) {
+        applyOrientation();
+      }
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    document.addEventListener('webkitfullscreenchange', onFsChange);
+    return () => {
+      document.removeEventListener('fullscreenchange', onFsChange);
+      document.removeEventListener('webkitfullscreenchange', onFsChange);
+      void setScreenOrientationPreference('unlock');
+    };
+  }, [embedded, activeGameId]);
 
   // Clock-skew-proof timer using server stage transitions + local performance.now()
   useEffect(() => {

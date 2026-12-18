@@ -586,30 +586,29 @@ export function ElfAssemblyLine({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const rect = canvas.getBoundingClientRect();
-    const W = Math.max(320, Math.round(rect.width));
-    const H = Math.max(500, Math.round(rect.height));
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
-    canvas.width = W * dpr;
-    canvas.height = H * dpr;
+    // Live responsive geometry (dynamically re-synced on mobile Landscape→Portrait rotation & iOS Safari URL-bar resize!)
+    let W = 390;
+    let H = 740;
+    let dpr = Math.min(2, window.devicePixelRatio || 1);
+    let lastCssW = 0;
+    let lastCssH = 0;
 
-    // Geometry: Conveyor is the EXACT full width of all 4 chutes at the bottom!
-    const beltTopY = H * 0.135;
-    const chuteTopY = H * 0.775;
-    const chuteBotY = H * 0.968;
-    const chuteH = chuteBotY - chuteTopY;
+    let beltTopY = H * 0.135;
+    let chuteTopY = H * 0.765;
+    let chuteBotY = H * 0.945;
+    let chuteH = chuteBotY - chuteTopY;
 
-    const chutesLeftX = W * 0.048;
-    const chutesRightX = W * 0.952;
-    const totalChutesW = chutesRightX - chutesLeftX;
-    const binGap = Math.max(4, W * 0.012);
-    const binW = (totalChutesW - binGap * 3) / 4;
+    let chutesLeftX = W * 0.048;
+    let chutesRightX = W * 0.952;
+    let totalChutesW = chutesRightX - chutesLeftX;
+    let binGap = Math.max(4, W * 0.012);
+    let binW = (totalChutesW - binGap * 3) / 4;
 
-    // Perspective top width of wide conveyor emerging from arched workshop tunnel
-    const beltTopLeftX = W * 0.175;
-    const beltTopRightX = W * 0.825;
-    const beltBotLeftX = chutesLeftX;
-    const beltBotRightX = chutesRightX;
+    let beltTopLeftX = W * 0.175;
+    let beltTopRightX = W * 0.825;
+    let beltBotLeftX = chutesLeftX;
+    let beltBotRightX = chutesRightX;
+    let baseBoxSize = Math.min(76, totalChutesW * 0.2);
 
     const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
     // Slight perspective curve so items near top scale smoothly into foreground
@@ -618,20 +617,18 @@ export function ElfAssemblyLine({
       return lerp(beltTopY, chuteTopY, persp);
     };
     const yToV = (y: number) => {
-      const lin = Math.max(0, Math.min(1, (y - beltTopY) / (chuteTopY - beltTopY)));
+      const lin = Math.max(0, Math.min(1, (y - beltTopY) / Math.max(1, chuteTopY - beltTopY)));
       // Approximate inverse of 0.72v + 0.28v^2
       return Math.max(0, Math.min(1, (-0.72 + Math.sqrt(0.72 * 0.72 + 4 * 0.28 * lin)) / (2 * 0.28)));
     };
     const beltBoundsAtY = (y: number) => {
-      const t = Math.max(0, Math.min(1, (y - beltTopY) / (chuteTopY - beltTopY)));
+      const t = Math.max(0, Math.min(1, (y - beltTopY) / Math.max(1, chuteTopY - beltTopY)));
       return {
         left: lerp(beltTopLeftX, beltBotLeftX, t),
         right: lerp(beltTopRightX, beltBotRightX, t),
         scale: lerp(0.56, 1.0, t),
       };
     };
-
-    const baseBoxSize = Math.min(76, totalChutesW * 0.2);
 
     interface ActivePkg {
       id: number;
@@ -680,14 +677,75 @@ export function ElfAssemblyLine({
     let lastReportedBlack = 0;
     let rollerScroll = 0;
 
-    // Active touch/mouse drag tracking
-    let activePointerId: number | null = null;
+    // Active touch/mouse drag tracking (uses native TouchEvent on iOS/Android touch + PointerEvent for mouse/pen)
+    let activeDragId: string | null = null;
+    let activeMousePointerId: number | null = null;
     let grabbedPkg: ActivePkg | null = null;
     let grabOffsetX = 0;
     let grabOffsetY = 0;
     let hoverBinIdx: number | null = null;
     let hoverSideOff: 'left' | 'right' | null = null;
     const pointerHistory: Array<{ x: number; y: number; t: number }> = [];
+
+    const syncCanvasSize = (force = false) => {
+      const rect = canvas.getBoundingClientRect();
+      const rawW = Math.round(rect.width || window.visualViewport?.width || window.innerWidth || 390);
+      const rawH = Math.round(rect.height || window.visualViewport?.height || window.innerHeight || 740);
+      if (!force && rawW === lastCssW && rawH === lastCssH) return;
+      lastCssW = rawW;
+      lastCssH = rawH;
+
+      W = Math.max(280, rawW);
+      H = Math.max(360, rawH);
+      dpr = Math.min(2, window.devicePixelRatio || 1);
+      canvas.width = Math.round(W * dpr);
+      canvas.height = Math.round(H * dpr);
+
+      // Recompute conveyor & chute geometry cleanly for the live viewport dimensions
+      beltTopY = H * 0.135;
+      chuteTopY = H * 0.765;
+      chuteBotY = H * 0.945;
+      chuteH = chuteBotY - chuteTopY;
+
+      chutesLeftX = W * 0.048;
+      chutesRightX = W * 0.952;
+      totalChutesW = chutesRightX - chutesLeftX;
+      binGap = Math.max(4, W * 0.012);
+      binW = (totalChutesW - binGap * 3) / 4;
+
+      beltTopLeftX = W * 0.175;
+      beltTopRightX = W * 0.825;
+      beltBotLeftX = chutesLeftX;
+      beltBotRightX = chutesRightX;
+      baseBoxSize = Math.min(76, totalChutesW * 0.2);
+
+      // Re-project active belt packages so rotation/toolbar resize never misaligns hitboxes!
+      for (const p of packages) {
+        if (p.state === 'belt') {
+          p.y = vToY(p.v);
+          const b = beltBoundsAtY(p.y);
+          p.x = lerp(b.left, b.right, p.u);
+          p.scale = b.scale;
+        }
+      }
+    };
+
+    try {
+      window.scrollTo(0, 0);
+    } catch {
+      // Ignore
+    }
+    syncCanvasSize(true);
+
+    let resizeObserver: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      resizeObserver = new ResizeObserver(() => syncCanvasSize(false));
+      resizeObserver.observe(canvas);
+    }
+    const onViewportResize = () => syncCanvasSize(false);
+    window.addEventListener('resize', onViewportResize);
+    window.addEventListener('orientationchange', onViewportResize);
+    window.visualViewport?.addEventListener('resize', onViewportResize);
 
     const reportScoreNow = (force = false) => {
       const nowP = performance.now();
@@ -792,11 +850,12 @@ export function ElfAssemblyLine({
       }
     };
 
-    const toCanvasCoords = (e: PointerEvent) => {
+    const toCanvasCoords = (clientX: number, clientY: number) => {
+      syncCanvasSize(false);
       const r = canvas.getBoundingClientRect();
       return {
-        x: ((e.clientX - r.left) / Math.max(1, r.width)) * W,
-        y: ((e.clientY - r.top) / Math.max(1, r.height)) * H,
+        x: ((clientX - r.left) / Math.max(1, r.width)) * W,
+        y: ((clientY - r.top) / Math.max(1, r.height)) * H,
       };
     };
 
@@ -815,38 +874,21 @@ export function ElfAssemblyLine({
       };
     };
 
-    const onPointerDown = (e: PointerEvent) => {
-      if (activePointerId !== null) return;
-      e.preventDefault();
-      const pt = toCanvasCoords(e);
-
-      // Pick topmost/closest belt package within generous finger hit radius
-      let best: ActivePkg | null = null;
-      let bestDist = Infinity;
-      for (const p of packages) {
-        if (p.state !== 'belt') continue;
-        const hitR = Math.max(40, baseBoxSize * p.scale * 0.78);
-        const dist = Math.hypot(pt.x - p.x, pt.y - p.y);
-        if (dist <= hitR && dist < bestDist) {
-          bestDist = dist;
-          best = p;
+    const releaseActiveDrag = () => {
+      if (activeMousePointerId !== null) {
+        try {
+          if (canvas.hasPointerCapture?.(activeMousePointerId)) {
+            canvas.releasePointerCapture(activeMousePointerId);
+          }
+        } catch {
+          // Ignore capture release errors
         }
+        activeMousePointerId = null;
       }
-
-      if (!best) return;
-      activePointerId = e.pointerId;
-      try {
-        canvas.setPointerCapture(e.pointerId);
-      } catch {
-        // Ignore capture errors on synthetic events
-      }
-      grabbedPkg = best;
-      best.state = 'grabbed';
-      grabOffsetX = best.x - pt.x;
-      grabOffsetY = best.y - pt.y;
-      pointerHistory.length = 0;
-      pointerHistory.push({ x: pt.x, y: pt.y, t: performance.now() });
-      sfx.pop();
+      activeDragId = null;
+      grabbedPkg = null;
+      hoverSideOff = null;
+      hoverBinIdx = null;
     };
 
     const updateHoverTargets = (px: number, py: number) => {
@@ -864,16 +906,57 @@ export function ElfAssemblyLine({
       }
     };
 
-    const onPointerMove = (e: PointerEvent) => {
-      if (e.pointerId !== activePointerId || !grabbedPkg) return;
-      e.preventDefault();
-      const pt = toCanvasCoords(e);
+    const handleDragStart = (dragId: string, clientX: number, clientY: number, mousePtrId?: number) => {
+      if (activeDragId !== null) return false;
+      const pt = toCanvasCoords(clientX, clientY);
+
+      // Pick topmost/closest package anywhere on the belt (including last-second saves right above chutes!)
+      let best: ActivePkg | null = null;
+      let bestScore = Infinity;
+      for (const p of packages) {
+        if (p.state !== 'belt' && p.state !== 'dropping-bin') continue;
+        const hitR = Math.max(54, baseBoxSize * p.scale * 1.05);
+        const dist = Math.hypot(pt.x - p.x, pt.y - p.y);
+        if (dist <= hitR) {
+          // Prefer closer package; slight tie-break toward foreground (lower y) packages drawn on top
+          const score = dist - p.y * 0.015;
+          if (score < bestScore) {
+            bestScore = score;
+            best = p;
+          }
+        }
+      }
+
+      if (!best) return false;
+      activeDragId = dragId;
+      if (typeof mousePtrId === 'number') {
+        activeMousePointerId = mousePtrId;
+        try {
+          canvas.setPointerCapture(mousePtrId);
+        } catch {
+          // Ignore capture errors on synthetic events
+        }
+      }
+      grabbedPkg = best;
+      best.state = 'grabbed';
+      best.targetBinIdx = undefined;
+      grabOffsetX = best.x - pt.x;
+      grabOffsetY = best.y - pt.y;
+      pointerHistory.length = 0;
+      pointerHistory.push({ x: pt.x, y: pt.y, t: performance.now() });
+      sfx.pop();
+      return true;
+    };
+
+    const handleDragMove = (dragId: string, clientX: number, clientY: number) => {
+      if (dragId !== activeDragId || !grabbedPkg) return;
+      const pt = toCanvasCoords(clientX, clientY);
       const nowP = performance.now();
       pointerHistory.push({ x: pt.x, y: pt.y, t: nowP });
       while (pointerHistory.length > 8) pointerHistory.shift();
 
       const nx = pt.x + grabOffsetX * 0.35;
-      const ny = Math.max(beltTopY + 10, Math.min(chuteBotY - 12, pt.y + grabOffsetY * 0.35));
+      const ny = Math.max(beltTopY + 10, Math.min(chuteBotY - 10, pt.y + grabOffsetY * 0.35));
       grabbedPkg.x = nx;
       grabbedPkg.y = ny;
       grabbedPkg.scale = beltBoundsAtY(ny).scale * 1.12;
@@ -885,46 +968,34 @@ export function ElfAssemblyLine({
       if (nx < b.left - 34) {
         const vel = computePointerVelocity();
         const pkg = grabbedPkg;
-        grabbedPkg = null;
-        activePointerId = null;
-        hoverSideOff = null;
-        hoverBinIdx = null;
+        releaseActiveDrag();
         tossPackageOffSide(pkg, 'left', vel.vx, vel.vy);
         return;
       }
       if (nx > b.right + 34) {
         const vel = computePointerVelocity();
         const pkg = grabbedPkg;
-        grabbedPkg = null;
-        activePointerId = null;
-        hoverSideOff = null;
-        hoverBinIdx = null;
+        releaseActiveDrag();
         tossPackageOffSide(pkg, 'right', vel.vx, vel.vy);
         return;
       }
 
       // Instant bin-drop if dragged right into a colored bin mouth!
       if (ny >= chuteTopY + 14) {
-        const binIdx = Math.max(0, Math.min(3, Math.floor(((nx - chutesLeftX) / totalChutesW) * 4)));
+        const binIdx = Math.max(0, Math.min(3, Math.floor(((nx - chutesLeftX) / Math.max(1, totalChutesW)) * 4)));
         const pkg = grabbedPkg;
-        grabbedPkg = null;
-        activePointerId = null;
-        hoverSideOff = null;
-        hoverBinIdx = null;
+        releaseActiveDrag();
         const idxInArr = packages.indexOf(pkg);
         if (idxInArr >= 0) packages.splice(idxInArr, 1);
         scorePackageInBin(pkg, binIdx);
       }
     };
 
-    const onPointerUpOrCancel = (e: PointerEvent) => {
-      if (e.pointerId !== activePointerId || !grabbedPkg) return;
-      e.preventDefault();
+    const handleDragEnd = (dragId: string) => {
+      if (dragId !== activeDragId) return;
       const pkg = grabbedPkg;
-      grabbedPkg = null;
-      activePointerId = null;
-      hoverSideOff = null;
-      hoverBinIdx = null;
+      releaseActiveDrag();
+      if (!pkg) return;
 
       const vel = computePointerVelocity();
       const b = beltBoundsAtY(pkg.y);
@@ -940,7 +1011,7 @@ export function ElfAssemblyLine({
       }
 
       // 2. Released onto/near a bin mouth OR brisk downward flick into bin!
-      if (pkg.y >= chuteTopY - 26 || vel.vy > 520) {
+      if (pkg.y >= chuteTopY - 24 || vel.vy > 520) {
         const uAtRelease = Math.max(0, Math.min(0.999, (pkg.x - b.left) / Math.max(1, b.right - b.left)));
         const binIdx = Math.floor(uAtRelease * 4);
         pkg.state = 'dropping-bin';
@@ -954,10 +1025,109 @@ export function ElfAssemblyLine({
       pkg.state = 'belt';
     };
 
+    // Native TouchEvent listeners (rock-solid across upper & lower halves on iOS Safari without WebKit setPointerCapture bugs!)
+    const onTouchStart = (e: TouchEvent) => {
+      e.preventDefault();
+      // Self-heal if iOS Safari dropped an earlier touchend/touchcancel
+      if (activeDragId && activeDragId.startsWith('touch:')) {
+        const trackedId = Number(activeDragId.slice(6));
+        let stillActive = false;
+        for (let i = 0; i < e.touches.length; i++) {
+          if (e.touches[i].identifier === trackedId) {
+            stillActive = true;
+            break;
+          }
+        }
+        if (!stillActive) {
+          handleDragEnd(activeDragId);
+        }
+      }
+      if (activeDragId !== null) return;
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        const t = e.changedTouches[i];
+        if (handleDragStart(`touch:${t.identifier}`, t.clientX, t.clientY)) {
+          break;
+        }
+      }
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      e.preventDefault();
+      if (!activeDragId || !activeDragId.startsWith('touch:')) return;
+      const trackedId = Number(activeDragId.slice(6));
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        const t = e.changedTouches[i];
+        if (t.identifier === trackedId) {
+          handleDragMove(activeDragId, t.clientX, t.clientY);
+          return;
+        }
+      }
+      for (let i = 0; i < e.touches.length; i++) {
+        const t = e.touches[i];
+        if (t.identifier === trackedId) {
+          handleDragMove(activeDragId, t.clientX, t.clientY);
+          return;
+        }
+      }
+    };
+
+    const onTouchEndOrCancel = (e: TouchEvent) => {
+      if (!activeDragId || !activeDragId.startsWith('touch:')) return;
+      const trackedId = Number(activeDragId.slice(6));
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        if (e.changedTouches[i].identifier === trackedId) {
+          if (e.cancelable) e.preventDefault();
+          handleDragEnd(activeDragId);
+          return;
+        }
+      }
+      // If zero active touches remain on screen, guarantee clean release
+      if (e.touches.length === 0) {
+        handleDragEnd(activeDragId);
+      }
+    };
+
+    // Mouse / Pen PointerEvent listeners (touch pointers handled cleanly by native TouchEvent above!)
+    const onPointerDown = (e: PointerEvent) => {
+      if (e.pointerType === 'touch') return;
+      e.preventDefault();
+      handleDragStart(`ptr:${e.pointerId}`, e.clientX, e.clientY, e.pointerId);
+    };
+
+    const onPointerMove = (e: PointerEvent) => {
+      if (e.pointerType === 'touch') return;
+      if (activeDragId !== `ptr:${e.pointerId}`) return;
+      e.preventDefault();
+      handleDragMove(activeDragId, e.clientX, e.clientY);
+    };
+
+    const onPointerUpOrCancel = (e: PointerEvent) => {
+      if (e.pointerType === 'touch') return;
+      if (activeDragId !== `ptr:${e.pointerId}`) return;
+      if (e.cancelable) e.preventDefault();
+      handleDragEnd(activeDragId);
+    };
+
+    const onWindowBlur = () => {
+      if (activeDragId) handleDragEnd(activeDragId);
+    };
+
+    canvas.addEventListener('touchstart', onTouchStart, { passive: false });
+    canvas.addEventListener('touchmove', onTouchMove, { passive: false });
+    canvas.addEventListener('touchend', onTouchEndOrCancel, { passive: false });
+    canvas.addEventListener('touchcancel', onTouchEndOrCancel, { passive: false });
+    window.addEventListener('touchend', onTouchEndOrCancel, { passive: false });
+    window.addEventListener('touchcancel', onTouchEndOrCancel, { passive: false });
+
     canvas.addEventListener('pointerdown', onPointerDown, { passive: false });
     canvas.addEventListener('pointermove', onPointerMove, { passive: false });
     canvas.addEventListener('pointerup', onPointerUpOrCancel, { passive: false });
     canvas.addEventListener('pointercancel', onPointerUpOrCancel, { passive: false });
+    canvas.addEventListener('lostpointercapture', onPointerUpOrCancel);
+    window.addEventListener('pointermove', onPointerMove, { passive: false });
+    window.addEventListener('pointerup', onPointerUpOrCancel, { passive: false });
+    window.addEventListener('pointercancel', onPointerUpOrCancel, { passive: false });
+    window.addEventListener('blur', onWindowBlur);
 
     const matchStartPerf = performance.now();
     let lastFramePerf = matchStartPerf;
@@ -967,6 +1137,7 @@ export function ElfAssemblyLine({
 
     const stepFrame = () => {
       if (cancelled) return;
+      syncCanvasSize(false);
       const nowPerf = performance.now();
       const dtMs = Math.min(36, Math.max(8, nowPerf - lastFramePerf));
       lastFramePerf = nowPerf;
@@ -1269,10 +1440,25 @@ export function ElfAssemblyLine({
     return () => {
       cancelled = true;
       cancelAnimationFrame(rafId);
+      resizeObserver?.disconnect();
+      window.removeEventListener('resize', onViewportResize);
+      window.removeEventListener('orientationchange', onViewportResize);
+      window.visualViewport?.removeEventListener('resize', onViewportResize);
+      canvas.removeEventListener('touchstart', onTouchStart);
+      canvas.removeEventListener('touchmove', onTouchMove);
+      canvas.removeEventListener('touchend', onTouchEndOrCancel);
+      canvas.removeEventListener('touchcancel', onTouchEndOrCancel);
+      window.removeEventListener('touchend', onTouchEndOrCancel);
+      window.removeEventListener('touchcancel', onTouchEndOrCancel);
       canvas.removeEventListener('pointerdown', onPointerDown);
       canvas.removeEventListener('pointermove', onPointerMove);
       canvas.removeEventListener('pointerup', onPointerUpOrCancel);
       canvas.removeEventListener('pointercancel', onPointerUpOrCancel);
+      canvas.removeEventListener('lostpointercapture', onPointerUpOrCancel);
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUpOrCancel);
+      window.removeEventListener('pointercancel', onPointerUpOrCancel);
+      window.removeEventListener('blur', onWindowBlur);
     };
   }, [isPlayingActive, mg?.seed]);
 
@@ -1281,11 +1467,18 @@ export function ElfAssemblyLine({
   const rivalScore = rivalId ? mg?.scores?.[rivalId] ?? 0 : 0;
 
   const containerClass = embedded
-    ? `relative w-full h-full rounded-3xl overflow-hidden select-none border-2 border-amber-300/40 shadow-2xl ${saboteurClass}`
-    : `fixed inset-0 z-50 h-[100dvh] w-screen overflow-hidden select-none ${saboteurClass}`;
+    ? `relative w-full h-full rounded-3xl overflow-hidden select-none touch-none overscroll-none border-2 border-amber-300/40 shadow-2xl ${saboteurClass}`
+    : `fixed inset-0 z-50 overflow-hidden select-none touch-none overscroll-none ${saboteurClass}`;
 
   return (
-    <div className={containerClass}>
+    <div
+      className={containerClass}
+      style={{
+        touchAction: 'none',
+        WebkitUserSelect: 'none',
+        WebkitTouchCallout: 'none',
+      }}
+    >
       {/* Cozy 3D North Pole Factory Background */}
       <img
         src="/art/elf-assembly-bg.jpg"
@@ -1294,7 +1487,15 @@ export function ElfAssemblyLine({
       />
 
       {/* Interactive 60fps Conveyor + Drag/Flick Canvas */}
-      <canvas ref={canvasRef} className="absolute inset-0 h-full w-full touch-none z-10 cursor-grab active:cursor-grabbing" />
+      <canvas
+        ref={canvasRef}
+        className="absolute inset-0 h-full w-full touch-none z-10 cursor-grab active:cursor-grabbing"
+        style={{
+          touchAction: 'none',
+          WebkitUserSelect: 'none',
+          WebkitTouchCallout: 'none',
+        }}
+      />
 
       {/* TOP-LEFT HUD: Timer & Rival Score */}
       <div className="pointer-events-none absolute top-2.5 left-3 z-20 flex items-center gap-2">

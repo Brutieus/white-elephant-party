@@ -1,5 +1,11 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
-import { requestBestFullscreen } from './FullscreenPrompt';
+import {
+  isNativeFullscreenActive,
+  requestBestFullscreen,
+  setScreenOrientationPreference,
+} from './FullscreenPrompt';
+
+let activeLandscapeShellCount = 0;
 
 interface ViewportRect {
   w: number;
@@ -75,23 +81,56 @@ export function LandscapeViewportShell({
     };
   }, []);
 
+  // Manage Android fullscreen landscape lock strictly while at least one LandscapeViewportShell is active.
+  // When active becomes false or unmounts (e.g. entering a portrait mini-game), immediately unlock orientation!
   useEffect(() => {
-    if (!enableAutoFullscreen || typeof window === 'undefined') return;
+    if (!active || typeof window === 'undefined') return;
+    activeLandscapeShellCount += 1;
+
+    const syncLandscapeLock = () => {
+      if (isNativeFullscreenActive()) {
+        void setScreenOrientationPreference('landscape');
+      } else {
+        // Store preference so tapping Fullscreen button locks landscape cleanly
+        void setScreenOrientationPreference('landscape');
+      }
+    };
+    syncLandscapeLock();
+
+    document.addEventListener('fullscreenchange', syncLandscapeLock);
+    document.addEventListener('webkitfullscreenchange', syncLandscapeLock);
+    return () => {
+      document.removeEventListener('fullscreenchange', syncLandscapeLock);
+      document.removeEventListener('webkitfullscreenchange', syncLandscapeLock);
+      activeLandscapeShellCount = Math.max(0, activeLandscapeShellCount - 1);
+      if (activeLandscapeShellCount === 0) {
+        void setScreenOrientationPreference('unlock');
+      }
+    };
+  }, [active]);
+
+  useEffect(() => {
+    if (!active || !enableAutoFullscreen || typeof window === 'undefined') return;
     let tried = false;
     const attemptOnFirstTap = (ev: Event) => {
       if (tried) return;
       // Don't double-toggle if the user's very first tap IS the Fullscreen button itself
       const target = ev.target as HTMLElement | null;
       if (target?.closest?.('button')) return;
+      // Don't re-enter/exit if already in native fullscreen
+      if (isNativeFullscreenActive()) {
+        tried = true;
+        return;
+      }
       tried = true;
-      requestBestFullscreen().catch(() => {});
+      requestBestFullscreen('landscape').catch(() => {});
     };
 
     window.addEventListener('pointerdown', attemptOnFirstTap, { passive: true });
     return () => {
       window.removeEventListener('pointerdown', attemptOnFirstTap);
     };
-  }, [enableAutoFullscreen]);
+  }, [active, enableAutoFullscreen]);
 
   if (!active) {
     return (

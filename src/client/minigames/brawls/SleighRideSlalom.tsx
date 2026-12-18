@@ -4,6 +4,7 @@ import { Clock, Mountain, RotateCw, Smartphone, Trophy } from 'lucide-react';
 import type { ClientMessage, MiniGameState, RoomState } from '../../../shared/types';
 import { sfx } from '../../lib/sound';
 import { MiniGameStartModal } from '../../components/MiniGameStartModal';
+import { setScreenOrientationPreference } from '../../components/FullscreenPrompt';
 
 interface Props {
   state: RoomState;
@@ -130,15 +131,7 @@ export function SleighRideSlalom({
 
   const unlockSensorsAndLandscape = useCallback(async () => {
     if (typeof window === 'undefined') return;
-    try {
-      const scrOrient = (screen as unknown as { orientation?: { lock?: (m: string) => Promise<void> } })
-        .orientation;
-      if (scrOrient?.lock) {
-        scrOrient.lock('landscape').catch(() => {});
-      }
-    } catch {
-      // iOS Safari ignores screen.orientation.lock; our CSS auto-landscape handles it seamlessly!
-    }
+    void setScreenOrientationPreference('landscape');
 
     const dor = window.DeviceOrientationEvent as unknown as
       | { requestPermission?: () => Promise<string> }

@@ -30,7 +30,70 @@ function detectIsFullscreen(): boolean {
   return false;
 }
 
-export async function requestBestFullscreen(): Promise<'entered' | 'exited' | 'ios-unsupported'> {
+export type ScreenOrientationPreference = 'landscape' | 'portrait' | 'unlock';
+
+let activeOrientationPreference: ScreenOrientationPreference = 'unlock';
+
+export function isNativeFullscreenActive(): boolean {
+  if (typeof document === 'undefined') return false;
+  const doc = document as Document & { webkitFullscreenElement?: Element | null };
+  return Boolean(document.fullscreenElement || doc.webkitFullscreenElement);
+}
+
+export function getActiveOrientationPreference(): ScreenOrientationPreference {
+  return activeOrientationPreference;
+}
+
+export async function setScreenOrientationPreference(
+  pref: ScreenOrientationPreference
+): Promise<void> {
+  activeOrientationPreference = pref;
+  if (typeof window === 'undefined') return;
+  try {
+    const scrOrient = (
+      screen as unknown as {
+        orientation?: {
+          lock?: (m: string) => Promise<void>;
+          unlock?: () => void;
+        };
+      }
+    ).orientation;
+    if (!scrOrient) return;
+
+    if (pref === 'unlock') {
+      scrOrient.unlock?.();
+      return;
+    }
+
+    if (scrOrient.lock) {
+      if (pref === 'portrait') {
+        // Release any previous landscape lock first, then request portrait (fallback to unlock if browser blocks portrait lock)
+        try {
+          scrOrient.unlock?.();
+        } catch {
+          // Ignore unlock errors
+        }
+        await scrOrient.lock('portrait').catch(async () => {
+          await scrOrient.lock?.('portrait-primary').catch(() => {
+            try {
+              scrOrient.unlock?.();
+            } catch {
+              // Ignore
+            }
+          });
+        });
+      } else {
+        await scrOrient.lock('landscape').catch(() => {});
+      }
+    }
+  } catch {
+    // Ignore orientation lock restriction (e.g. iOS Safari or desktop browsers)
+  }
+}
+
+export async function requestBestFullscreen(
+  preferredOrientation?: ScreenOrientationPreference
+): Promise<'entered' | 'exited' | 'ios-unsupported'> {
   if (typeof window === 'undefined') return 'ios-unsupported';
   const doc = document as Document & {
     webkitFullscreenElement?: Element | null;
@@ -42,6 +105,7 @@ export async function requestBestFullscreen(): Promise<'entered' | 'exited' | 'i
 
   try {
     if (document.fullscreenElement || doc.webkitFullscreenElement) {
+      await setScreenOrientationPreference('unlock');
       if (document.exitFullscreen) await document.exitFullscreen();
       else if (doc.webkitExitFullscreen) await doc.webkitExitFullscreen();
       return 'exited';
@@ -49,13 +113,9 @@ export async function requestBestFullscreen(): Promise<'entered' | 'exited' | 'i
 
     if (docEl.requestFullscreen) {
       await docEl.requestFullscreen({ navigationUI: 'hide' });
-      try {
-        const scrOrient = (
-          screen as unknown as { orientation?: { lock?: (m: string) => Promise<void> } }
-        ).orientation;
-        scrOrient?.lock?.('landscape').catch(() => {});
-      } catch {
-        // Ignore orientation lock restriction
+      const targetOrientation = preferredOrientation ?? activeOrientationPreference;
+      if (targetOrientation !== 'unlock') {
+        await setScreenOrientationPreference(targetOrientation);
       }
       return 'entered';
     }
